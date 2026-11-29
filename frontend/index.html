@@ -1171,7 +1171,13 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 #pdf-viewer .pv-msg { margin:auto; color:#d8dadd; font-size:.9rem; display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:20px; }
 [data-theme="light"] #pdf-viewer .pv-msg { color:#3a3d42; }
 #pdf-viewer .pv-msg .ic { width:34px; height:34px; opacity:.7; }
-#text-viewer .modal.tv { width:min(1100px,94vw); max-width:none; padding:0; overflow:hidden; display:flex; flex-direction:column; max-height:88vh; }
+/* Sized like the PDF viewer (see #pdf-viewer.modal-overlay): to the window
+   as measured (tvSize), below the title bar with 16px all round. With
+   max-height:88vh it came out taller than the window when the app was
+   zoomed, and its bottom went off the screen. A short file still gets a
+   short box, in the middle. */
+#text-viewer.modal-overlay { inset:auto; left:0; top:0; width:var(--pv-w,100vw); height:var(--pv-h,100vh); padding:calc(var(--titlebar-h, 0px) + 16px) 16px 16px; overflow:hidden; }
+#text-viewer .modal.tv { width:min(1100px,100%); max-width:none; padding:0; overflow:hidden; display:flex; flex-direction:column; max-height:100%; }
 #text-viewer .tv-head { display:flex; align-items:center; gap:10px; padding:12px 12px 12px 18px; border-bottom:1px solid var(--border); background:var(--bg-mid); }
 #text-viewer .tv-head > .ic { width:20px; height:20px; color:var(--text-muted); }
 #text-viewer .tv-name { font-weight:700; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -7092,7 +7098,7 @@ function openTextViewer(a,d){
   ov.querySelector('.tv-wrap').onclick=()=>{wrap=!wrap;draw();};
   ov.querySelector('.tv-copy').onclick=async()=>{await copyText(d.text);toast(d.truncated?'Copied the part that\u2019s shown':'Copied');};
   ov.querySelector('.tv-dl').onclick=()=>downloadAttachment(a);
-  ov.classList.remove('hidden');
+  tvSize();ov.classList.remove('hidden');
 }
 function closeTextViewer(){document.getElementById('text-viewer').classList.add('hidden');document.querySelector('#text-viewer .tv-body').innerHTML='';}
 
@@ -7291,10 +7297,13 @@ async function openPdfViewer(a){
   pvLayout();
 }
 // The viewer's size: the window's, in the page's (zoomed) CSS pixels.
-function pvSize(){
-  const z=uiScale(),ov=pvEls().ov;
+function pvSize(ov=pvEls().ov){
+  const z=uiScale();
   ov.style.setProperty('--pv-w',(window.innerWidth/z)+'px');ov.style.setProperty('--pv-h',(window.innerHeight/z)+'px');
 }
+// The same for the text and code viewer.
+const tvSize=()=>pvSize(document.getElementById('text-viewer'));
+window.addEventListener('resize',()=>{if(!document.getElementById('text-viewer').classList.contains('hidden'))tvSize();});
 // The scale that fits page i's width (mode "width") or the whole page
 // (mode "page": fit to height, and to width if it's wider) in the viewer.
 function pvFitScale(mode,i){
