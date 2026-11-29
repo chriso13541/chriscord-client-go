@@ -44,6 +44,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -394,8 +395,17 @@ func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader) (*U
 	// connection can take hours); it's given up on only if it stops moving:
 	// nothing sent for uploadStall, or no answer uploadAnswerWait after the
 	// last byte.
+	//
+	// The watchdog has its own stop, separate from the request's context:
+	// cancelling the request once the server had answered (as this used to)
+	// also cut off reading its answer — the upload had worked, but came
+	// back as "context canceled" whenever the answer hadn't been read in
+	// yet, which happened most with several uploads going at once.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	watchDone := make(chan struct{})
+	stopWatch := sync.OnceFunc(func() { close(watchDone) })
+	defer stopWatch()
 	body := &uploadWatch{r: pr}
 	body.touch()
 	stalled := make(chan string, 1)
@@ -404,6 +414,8 @@ func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader) (*U
 		defer t.Stop()
 		for {
 			select {
+			case <-watchDone:
+				return
 			case <-ctx.Done():
 				return
 			case <-t.C:
@@ -438,7 +450,7 @@ func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader) (*U
 		}
 		return nil, fmt.Errorf("upload failed: %w", err)
 	}
-	cancel() // answered: the watchdog's job is done (the body below is small)
+	stopWatch() // answered: the watchdog's job is done (the answer below is small)
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		var e map[string]string
