@@ -495,3 +495,15 @@ export function VideoSendCodec():Promise<string>;
 export function WatchScreen(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetRingLevels(arg1:boolean):Promise<void>;
+
+export function OutboxFileStatus(arg1:string,arg2:number,arg3:number):Promise<main.OutboxFileInfo>;
+
+export function OutboxList():Promise<Array<main.OutboxEntry>>;
+
+export function OutboxRemove(arg1:string):Promise<void>;
+
+export function OutboxSave(arg1:main.OutboxEntry):Promise<void>;
+
+export function OutboxStash(arg1:string,arg2:string):Promise<string>;
+
+export function OutboxUnstash(arg1:string):Promise<void>;

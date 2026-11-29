@@ -1789,12 +1789,44 @@ body.custom-titlebar .modal-overlay, body.custom-titlebar #lightbox, body.custom
 #attach-queue:not(.empty) + #input-wrap { border-radius:0 0 8px 8px; }
 /* Every attachment is a Discord-style tile: a picture/video thumbnail, or
    a large file-type icon for everything else, with the name underneath. */
+/* A message waiting on its files (the outbox): at the bottom of the chat,
+   only to you, until it's posted. */
+#outbox { display:flex; flex-direction:column; gap:8px; padding:6px 16px 10px 64px; }
+.outbox-msg { border:1px dashed var(--border); border-radius:8px; padding:8px 10px; background:color-mix(in srgb, var(--bg-light) 55%, transparent); font-size:.88rem; }
+.outbox-msg.failed { border-color:var(--red); border-style:solid; }
+.outbox-msg .ob-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:var(--text-muted); font-size:.8rem; }
+.outbox-msg .ob-head .ic { width:15px; height:15px; }
+.outbox-msg.failed .ob-head > .ic { color:var(--red); }
+.outbox-msg .ob-head b { color:var(--text); font-weight:600; }
+.outbox-msg .ob-err { color:var(--red); }
+.outbox-msg .ob-actions { margin-left:auto; display:flex; gap:6px; }
+.outbox-msg .ob-actions button { display:flex; align-items:center; gap:4px; padding:3px 10px; border-radius:5px; border:1px solid var(--border); background:var(--bg-mid); color:var(--text); font:inherit; font-size:.78rem; cursor:pointer; }
+.outbox-msg .ob-actions button:hover { border-color:var(--text-muted); }
+.outbox-msg .ob-actions .ob-retry { background:var(--accent); border-color:var(--accent); color:#fff; }
+.outbox-msg .ob-actions .ic { width:14px; height:14px; }
+.outbox-msg .ob-text { margin-top:6px; white-space:pre-wrap; word-break:break-word; color:var(--text); opacity:.85; max-height:9em; overflow:hidden; }
+.outbox-msg .ob-files { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.ob-file { position:relative; display:flex; align-items:center; gap:8px; width:240px; padding:6px; border-radius:6px; background:var(--bg-dark); border:1px solid var(--border); }
+.ob-file .ob-thumb { flex:none; width:40px; height:40px; border-radius:4px; background:var(--bg-mid) center/cover no-repeat; display:flex; align-items:center; justify-content:center; color:var(--accent); }
+.ob-file .ob-thumb .ic { width:24px; height:24px; }
+.ob-file .ob-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.ob-file .ob-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.8rem; color:var(--text); }
+.ob-file .ob-tag { font-size:.65rem; padding:0 5px; border-radius:3px; background:var(--bg-mid); color:var(--text-muted); }
+.ob-file .ob-bar { height:4px; border-radius:2px; background:var(--bg-mid); overflow:hidden; }
+.ob-file .ob-fill { height:100%; background:var(--accent); transition:width .25s; }
+.ob-file.done .ob-fill { background:var(--green); }
+.ob-file.bad .ob-bar { display:none; }
+.ob-file .ob-state { font-size:.7rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ob-file.bad .ob-state { color:var(--red); white-space:normal; }
+.ob-file .ob-skip { position:absolute; top:-7px; right:-7px; width:20px; height:20px; border-radius:50%; background:var(--bg-mid); border:1px solid var(--border); color:var(--text-muted); display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+.ob-file .ob-skip .ic { width:12px; height:12px; }
+.ob-file .ob-skip:hover { color:var(--red); }
 .attach-tile { position:relative; display:flex; flex-direction:column; gap:6px; width:160px; padding:8px; background:var(--bg-light); border:1px solid var(--border); border-radius:8px; font-size:.75rem; color:var(--text); }
 .attach-tile .tile-thumb { position:relative; width:100%; height:120px; border-radius:4px; background:var(--bg-dark) center/contain no-repeat; display:flex; align-items:center; justify-content:center; overflow:hidden; }
 .attach-tile .tile-thumb video { width:100%; height:100%; object-fit:contain; pointer-events:none; }
 .attach-tile .tile-type-ic { width:64px; height:64px; color:var(--accent); }
 .attach-tile .tile-play { position:absolute; width:36px; height:36px; padding:6px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; box-sizing:border-box; }
-.attach-tile.pending .tile-thumb > :not(.tile-status) { opacity:.5; }
+.attach-tile.pending .tile-thumb > :not(.tile-status), .attach-tile.queued .tile-thumb > :not(.tile-status) { opacity:.5; }
 .attach-tile.error .tile-thumb { outline:2px solid var(--red); }
 .attach-tile.error .tile-thumb > :not(.tile-status) { opacity:.35; }
 .attach-tile .chip-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -3070,7 +3102,7 @@ const state = {
   selectedRoomId:null,selectedBoardId:null,selectedBoardName:'',domain:'',
   username:'',serverName:'',messages:[],
   wsConnected:false,onlineUsers:[],
-  attachQueue:[],membersVisible:false,
+  attachQueue:[],outbox:[],membersVisible:false,
   activeDropdown:null,
   pendingDeleteId:null,
   account:null,
@@ -4809,6 +4841,7 @@ async function attemptReconnect(){
     state.wsConnected=true;state.lastPingMs=null;
     updateStatusDotColor();startPingLoop();
     toast('Reconnected to server.');
+    outboxReconnected();
     await refreshRoomsAndBoards(); // pick up anything that changed while disconnected
     refreshServerMeta();
     if(state.selectedBoardId){
@@ -4869,7 +4902,7 @@ async function doConnect(domain,serverKey,inviteCode=''){
   state.domain=domain;
   state.rooms=[];state.boardsByRoom={};state.expandedRooms=new Set();state.unreadBoards=new Set();state.mentionCounts={};
   state.selectedRoomId=null;state.selectedBoardId=null;state.messages=[];
-  state.attachQueue=[];state.wsConnected=true;state.lastPingMs=null;
+  clearAttachQueue();state.wsConnected=true;state.lastPingMs=null;
   updateStatusDotColor();startPingLoop();updateVoiceConnectedBar();
   state.servers=await window.go.main.App.GetServers();
   const saved=state.servers.find(s=>s.domain===domain);
@@ -4883,6 +4916,7 @@ async function doConnect(domain,serverKey,inviteCode=''){
   showChatScreen();
   refreshServerMeta();
   await loadRooms();
+  loadOutbox(); // messages with files that didn't get sent last time
 }
 
 // GIF, animated WebP and APNG are kept byte-for-byte for pfps and banners:
@@ -6415,7 +6449,15 @@ function renderMembers(payload){
 
 // ── ATTACH QUEUE ─────────────────────────────────────────────────
 let attachIdCounter=0;
-function clearAttachQueue(){state.attachQueue=[];renderAttachQueue();}
+// Clearing the box without sending (switching channel…): those files are dropped.
+function clearAttachQueue(){state.attachQueue.forEach(dropAttachment);state.attachQueue=[];renderAttachQueue();}
+// A file taken out before it was sent: stop converting it, and forget the
+// kept copy of a pasted one. (An upload already under way finishes, unused.)
+function dropAttachment(item){
+  item.removed=true;
+  if(item.status==='converting')window.go.main.App.CancelConversion('att'+item.id);
+  if(item.stash)window.go.main.App.OutboxUnstash(item.stash).catch(()=>{});
+}
 const PREVIEWABLE_IMAGE=/\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 const PREVIEWABLE_VIDEO=/\.(mp4|webm|mov|m4v|ogv)$/i;
 // Videos that go through the converter before sending (it leaves ones that
@@ -6445,6 +6487,7 @@ function renderAttachQueue(){
     const tile=document.createElement('div');tile.className='attach-tile '+item.status;
     const status=item.status==='converting'?`${icon('progress_activity','spin')}${esc(item.convertStage||'Converting')}${item.convertPct?` ${item.convertPct}%`:''}`
       :item.status==='pending'?`${icon('progress_activity','spin')}Uploading${item.uploadPct!=null?` ${item.uploadPct}%`:''}`
+      :item.status==='queued'?`${icon('schedule')}Waiting`
       :item.status==='error'?`${icon('error')}${esc(item.errorText||'Failed')}`:'';
     tile.innerHTML=`<div class="tile-thumb">${status?`<span class="tile-status">${status}</span>`:''}</div><span class="chip-name" title="${esc(item.filename)}">${esc(item.filename)}</span><button class="chip-spoiler" type="button" title="${item.spoiler?'Unmark spoiler':'Mark as spoiler'}" aria-pressed="${!!item.spoiler}">${icon(item.spoiler?'visibility_off':'visibility')}</button><button class="chip-remove" data-id="${item.id}" title="Remove">${icon('close')}</button>`;
     if(item.spoiler)tile.classList.add('spoiler-on');
@@ -6467,9 +6510,8 @@ function renderAttachQueue(){
       thumb.insertAdjacentHTML('beforeend','<span class="tile-spoiler-label">Spoiler</span>');
     }
     tile.querySelector('.chip-spoiler').addEventListener('click',e=>{e.stopPropagation();item.spoiler=!item.spoiler;renderAttachQueue();});
-    tile.querySelector('.chip-remove').addEventListener('click',e=>{e.stopPropagation();const id=+e.currentTarget.dataset.id;
-      if(state.attachQueue.find(a=>a.id===id)?.status==='converting')window.go.main.App.CancelConversion('att'+id);
-      state.attachQueue=state.attachQueue.filter(a=>a.id!==id);renderAttachQueue();});
+    tile.querySelector('.chip-remove').addEventListener('click',e=>{e.stopPropagation();dropAttachment(item);
+      state.attachQueue=state.attachQueue.filter(a=>a!==item);renderAttachQueue();});
     el.appendChild(tile);
   });
 }
@@ -6497,65 +6539,71 @@ async function loadVideoThumb(item){
 // is uploaded (uploadlimit.go). Videos that get converted first are checked
 // after, at upload — the converted copy is usually much smaller.
 const TOO_LARGE=/takes files up to/;
-function markTooLarge(id,msg){
-  const item=state.attachQueue.find(a=>a.id===id);
-  if(item){item.status='error';item.errorText='Too large';}
-  toast(String(msg).replace(/^Error: /,''),true);
-  renderAttachQueue();
+function markTooLarge(item,msg){
+  item.status='error';item.errorText='Too large';item.tooLarge=true;item.err=String(msg).replace(/^Error: /,'');
+  toast(item.err,true);
+  refreshAttachViews();
 }
+// Each file is converted (if it's a video that needs it) and uploaded as
+// soon as it's added, one after another per batch. item.job is that work
+// (it never fails — the item's status says how it went), so Send can go
+// ahead without waiting for it (the outbox, below, waits instead).
 async function queueFiles(filePaths){
   let tooBig=[];
   try{tooBig=await window.go.main.App.CheckUploadFiles(filePaths)||[];}catch{}
+  let prev=Promise.resolve();
   for(const [i,path] of filePaths.entries()){
     const id=++attachIdCounter;
     const filename=path.replace(/\\/g,'/').split('/').pop();
-    state.attachQueue.push({id,filename,path,url:null,mime:null,status:'pending',preview:null});
+    const willConvert=videoConvertOn&&CONVERTIBLE_VIDEO.test(filename);
+    const item={id,filename,name:filename,path,url:null,mime:null,status:'queued',preview:null,convert:willConvert};
+    state.attachQueue.push(item);
     renderAttachQueue();
+    // What it is now, to tell later whether it's been changed (a retry).
+    window.go.main.App.OutboxFileStatus(path,0,0).then(st=>{item.size=st.size;item.mtime=st.mtime;}).catch(()=>{});
     // Local preview in parallel with the upload (reads the file from disk,
     // no network), same idea as Discord showing the picture before send.
     if(PREVIEWABLE_IMAGE.test(filename)){
-      window.go.main.App.ReadImageAsDataURL(path).then(dataUrl=>{
-        const item=state.attachQueue.find(a=>a.id===id);
-        if(item){item.preview=dataUrl;renderAttachQueue();}
-      }).catch(err=>console.warn('attachment preview failed:',err));
+      window.go.main.App.ReadImageAsDataURL(path).then(dataUrl=>{item.preview=dataUrl;refreshAttachViews();})
+        .catch(err=>console.warn('attachment preview failed:',err));
     }
-    // Videos are converted first if other people's apps might not be able to
-    // play them (see transcode.go) — then the converted copy is uploaded.
-    const willConvert=videoConvertOn&&CONVERTIBLE_VIDEO.test(filename);
-    if(tooBig[i]&&!willConvert){markTooLarge(id,tooBig[i]);continue;}
-    let uploadPath=path,converted=null;
-    if(willConvert){
-      const item=state.attachQueue.find(a=>a.id===id);
-      if(item){item.status='converting';item.convertPct=0;item.convertStage='Checking video';renderAttachQueue();}
-      try{
-        converted=await window.go.main.App.ConvertVideoForPlayback(path,'att'+id);
-        if(converted)uploadPath=converted;
-      }catch(err){
-        if(String(err).includes('cancelled'))continue; // tile was removed
-        toast(`Couldn\u2019t convert ${filename} \u2014 sending the original. (${err})`,true);
-      }
-      const still=state.attachQueue.find(a=>a.id===id);
-      if(!still){if(converted)window.go.main.App.DiscardConverted(converted);continue;}
-      still.status='pending';renderAttachQueue();
-    }
-    try{
-      const result=await window.go.main.App.UploadFileWithProgress(uploadPath,'up'+id);
-      if(converted)window.go.main.App.DiscardConverted(converted);
-      const item=state.attachQueue.find(a=>a.id===id);
-      if(item){
-        item.url=result.url;item.mime=result.mime;item.filename=result.filename;item.status='done';
-        if(PREVIEWABLE_VIDEO.test(item.filename)||item.mime?.startsWith('video/'))loadVideoThumb(item);
-      }
-    }catch(err){
-      if(converted)window.go.main.App.DiscardConverted(converted);
-      if(TOO_LARGE.test(String(err))){markTooLarge(id,err);continue;}
-      const item=state.attachQueue.find(a=>a.id===id);
-      if(item)item.status='error';
-      toast('Upload failed: '+err,true);
-    }
-    renderAttachQueue();
+    // Videos that get converted first are checked after, at upload.
+    if(tooBig[i]&&!willConvert){markTooLarge(item,tooBig[i]);continue;}
+    item.job=prev=prev.then(()=>runAttachment(item));
   }
 }
+// runAttachment converts (if needed) and uploads one file; item.status ends
+// up 'done' (item.url etc. set) or 'error' (item.errorText says why).
+async function runAttachment(item){
+  if(item.removed)return;
+  let uploadPath=item.stash||item.path,converted=null;
+  item.errorText='';
+  try{
+    if(item.convert){
+      item.status='converting';item.convertPct=0;item.convertStage='Checking video';refreshAttachViews();
+      try{
+        converted=await window.go.main.App.ConvertVideoForPlayback(uploadPath,'att'+item.id);
+        if(converted)uploadPath=converted;
+      }catch(err){
+        if(String(err).includes('cancelled')){item.status='error';item.errorText='Cancelled';return;}
+        toast(`Couldn\u2019t convert ${item.name} \u2014 sending the original. (${err})`,true);
+      }
+      if(item.removed)return;
+    }
+    item.status='pending';item.uploadPct=null;refreshAttachViews();
+    const result=await window.go.main.App.UploadFileWithProgress(uploadPath,'up'+item.id);
+    item.url=result.url;item.mime=result.mime;item.filename=result.filename;item.status='done';
+    if(!item.removed&&state.attachQueue.includes(item)&&(PREVIEWABLE_VIDEO.test(item.filename)||item.mime?.startsWith('video/')))loadVideoThumb(item);
+  }catch(err){
+    if(TOO_LARGE.test(String(err))){markTooLarge(item,err);return;}
+    item.status='error';item.errorText='Upload failed';item.err=String(err).replace(/^Error: /,'');
+    if(!item.outbox)toast('Upload failed: '+item.err,true); // (a waiting message says so itself)
+  }finally{
+    if(converted)window.go.main.App.DiscardConverted(converted);
+    refreshAttachViews();
+  }
+}
+function refreshAttachViews(){renderAttachQueue();renderOutbox();}
 // Files that exist only in memory — pasted into the message box (an image
 // copied from a browser or a screenshot tool, or files copied in the file
 // explorer). Same tiles, previews and upload as picking files; the bytes
@@ -6577,30 +6625,40 @@ function pastedFileName(file){
   }
   return file.name;
 }
+// A pasted file is first kept in the outbox's own folder (OutboxStash), so
+// a message waiting on it can still be retried after a restart, then
+// uploaded from there like any other.
 async function queueBlobs(files){
+  let prev=Promise.resolve();
   for(const file of files){
     const id=++attachIdCounter,filename=pastedFileName(file);
-    state.attachQueue.push({id,filename,path:null,url:null,mime:null,status:'pending',preview:null});
+    const item={id,filename,name:filename,path:null,url:null,mime:null,status:'queued',preview:null,size:file.size};
+    state.attachQueue.push(item);
     renderAttachQueue();
     if(file.type.startsWith('image/')){
       const r=new FileReader();
-      r.onload=()=>{const item=state.attachQueue.find(a=>a.id===id);if(item){item.preview=r.result;renderAttachQueue();}};
+      r.onload=()=>{item.preview=r.result;refreshAttachViews();};
       r.readAsDataURL(file);
     }
-    try{
-      const result=await window.go.main.App.UploadFileData(filename,await blobToBase64(file));
-      const item=state.attachQueue.find(a=>a.id===id);
-      if(item){
-        item.url=result.url;item.mime=result.mime;item.filename=result.filename;item.status='done';
-        if(PREVIEWABLE_VIDEO.test(item.filename)||item.mime?.startsWith('video/'))loadVideoThumb(item);
+    item.job=prev=prev.then(async()=>{
+      if(item.removed)return;
+      try{
+        item.stash=await window.go.main.App.OutboxStash(filename,await blobToBase64(file));
+        if(item.removed){window.go.main.App.OutboxUnstash(item.stash).catch(()=>{});return;}
+      }catch(err){
+        // Couldn't keep a copy: upload it straight away instead (it just
+        // can't be retried after a restart).
+        try{
+          const result=await window.go.main.App.UploadFileData(filename,await blobToBase64(file));
+          item.url=result.url;item.mime=result.mime;item.filename=result.filename;item.status='done';
+        }catch(e2){
+          if(TOO_LARGE.test(String(e2)))markTooLarge(item,e2);
+          else{item.status='error';item.errorText='Upload failed';item.err=String(e2);if(!item.outbox)toast('Upload failed: '+e2,true);}
+        }
+        refreshAttachViews();return;
       }
-    }catch(err){
-      if(TOO_LARGE.test(String(err))){markTooLarge(id,err);continue;}
-      const item=state.attachQueue.find(a=>a.id===id);
-      if(item)item.status='error';
-      toast('Upload failed: '+err,true);
-    }
-    renderAttachQueue();
+      await runAttachment(item);
+    });
   }
 }
 // ── TEXT AND CODE FILES IN THE CHAT ──────────────────────────────
@@ -7730,7 +7788,7 @@ function renderMessages(stickToBottom=true){
   const c=document.getElementById('messages');
   const prevScrollTop=c.scrollTop,prevScrollHeight=c.scrollHeight;
   c.innerHTML='';
-  if(!state.messages.length){c.innerHTML='<div class="msg-placeholder">No messages yet. Say hi!</div>';placePluginNotices(c,state.selectedBoardId);return;}
+  if(!state.messages.length){c.innerHTML='<div class="msg-placeholder">No messages yet. Say hi!</div>';placePluginNotices(c,state.selectedBoardId);renderOutbox();return;}
   if(state.exhaustedBoards.has(state.selectedBoardId))c.appendChild(beginningMarkerEl());
   state.messages.forEach((m,i)=>{
     const prevMsg=state.messages[i-1];
@@ -7738,6 +7796,7 @@ function renderMessages(stickToBottom=true){
     c.appendChild(buildMsgEl(m,isGroupedWith(prevMsg,m)));
   });
   placePluginNotices(c,state.selectedBoardId);
+  renderOutbox();
   chatPinned=!!stickToBottom;
   if(stickToBottom){jumpAnchor=null;c.scrollTop=c.scrollHeight;}
   else{
@@ -7837,6 +7896,9 @@ function initChatPinning(){
   c.addEventListener('keydown',releaseAnchor);
   document.addEventListener('keydown',e=>{if(['PageUp','PageDown','Home','End'].includes(e.key))releaseAnchor();});
   new ResizeObserver(keepPinned).observe(c); // window / side panels resized
+  // Waiting messages (the outbox) stay the last thing in the chat, whatever's
+  // added or redrawn.
+  new MutationObserver(placeOutbox).observe(c,{childList:true});
   new MutationObserver(()=>requestAnimationFrame(keepPinned)).observe(c,{childList:true,subtree:true}); // previews, reactions…
   // Loads inside the chat that change heights (these don't bubble, so catch them on the way down).
   ['load','loadedmetadata','error'].forEach(ev=>c.addEventListener(ev,()=>requestAnimationFrame(keepPinned),true));
@@ -7848,7 +7910,8 @@ function appendMessage(msg){
   // Read the previous message straight from the DOM rather than state.messages —
   // callers push onto state.messages before calling this, so its array index
   // would already point at msg itself.
-  const last=c.lastElementChild;
+  let last=c.lastElementChild;
+  if(last===outboxEl)last=last.previousElementSibling; // (waiting messages, kept last)
   const prev=(last&&last.classList.contains('msg-group'))?{username:last.dataset.username,created_at:last.dataset.ts}:null;
   if(!prev||dayKey(prev.created_at)!==dayKey(msg.created_at))c.appendChild(buildDateSeparator(msg.created_at));
   const wasNearBottom=(c.scrollHeight-c.scrollTop-c.clientHeight)<150;
@@ -8840,11 +8903,23 @@ async function sendMessage(){
   if(await sendPluginCommand())return; // /music play … goes to the plugin
   const input=document.getElementById('msg-input');
   const typed=input.value.trim(),content=typedToTokens(typed);
-  const readyAttachments=state.attachQueue.filter(a=>a.status==='done');
-  if(!content&&!readyAttachments.length)return;
+  const files=state.attachQueue.filter(a=>!a.tooLarge&&!a.removed);
+  if(!content&&!files.length)return;
   if(!state.selectedBoardId)return;
-  if(state.attachQueue.some(a=>a.status==='converting')){toast('Still converting a video, please wait…');return;}
-  if(state.attachQueue.some(a=>a.status==='pending')){toast('Still uploading, please wait…');return;}
+  // Files still converting or uploading (or that failed): the message
+  // waits in the outbox, at the bottom of the chat, and is posted when
+  // they're up — you can carry on meanwhile.
+  if(files.some(a=>a.status!=='done')){
+    rememberSent(typed);hidePasteOffer();
+    input.value='';autoResize(input);closeEmojiSuggest();renderComposerHighlight();
+    stopTyping();
+    const replyTo=state.replyingTo?.id||'';
+    cancelReply();
+    state.attachQueue=[];renderAttachQueue(); // (not dropped: they go with the message)
+    queueOutbox({boardId:state.selectedBoardId,content,display:typed,replyTo,files});
+    return;
+  }
+  const readyAttachments=files;
   rememberSent(typed);hidePasteOffer();
   input.value='';autoResize(input);closeEmojiSuggest();renderComposerHighlight();
   stopTyping(); // sent — back to the plain green circle
@@ -8853,11 +8928,204 @@ async function sendMessage(){
   // the image cache so your own message shows it without downloading it
   // straight back from the server.
   readyAttachments.forEach(a=>{if(a.preview&&a.url&&!imageBlobs.has(a.url))imageBlobs.set(a.url,Promise.resolve(a.preview));});
-  clearAttachQueue();
+  state.attachQueue=[];renderAttachQueue();
   const replyTo=state.replyingTo?.id||'';
   cancelReply();
-  try{await window.go.main.App.SendMessage(state.selectedBoardId,content,attachObjs,replyTo);}
-  catch(err){toast('Send failed: '+err,true);input.value=typed;}
+  try{
+    await window.go.main.App.SendMessage(state.selectedBoardId,content,attachObjs,replyTo);
+    readyAttachments.forEach(a=>{if(a.stash)window.go.main.App.OutboxUnstash(a.stash).catch(()=>{});});
+  }catch(err){
+    // Not sent: back in the box, files and all, to try again.
+    toast('Send failed: '+err,true);input.value=typed;autoResize(input);renderComposerHighlight();
+    state.attachQueue=readyAttachments;renderAttachQueue();
+  }
+}
+
+// ── THE OUTBOX ───────────────────────────────────────────────────
+// Messages sent while their files were still converting or uploading
+// (outbox.go keeps each on disk too, until it's posted). Each shows at the
+// bottom of its channel — only to you — with every file's progress, and is
+// posted the moment they're all up. If one fails (the connection dropped,
+// the server refused it) it says so, with Retry; after a restart they're
+// back as "not sent", and Retry uploads each file again from where it was
+// picked, if it's still there. A file that's gone can be left out, or the
+// whole message deleted.
+function findAttachItem(pred){
+  return state.attachQueue.find(pred)||state.outbox.flatMap(e=>e.files).find(pred);
+}
+function outboxID(){return 'ob-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
+function outboxRecord(e){
+  return {id:e.id,board:e.boardId,content:e.content,display:e.display||'',replyTo:e.replyTo||'',created:e.created,
+    files:e.files.map(f=>({path:f.stash||f.path||'',name:f.name||f.filename,size:f.size||0,mtime:f.mtime||0,spoiler:!!f.spoiler,convert:!!f.convert,stashed:!!f.stash}))};
+}
+function saveOutbox(e){
+  // A pasted file that couldn't be kept has nothing to retry from: its
+  // message isn't kept across a restart (it still is in this session).
+  if(e.files.some(f=>!f.stash&&!f.path))return;
+  window.go.main.App.OutboxSave(outboxRecord(e)).catch(err=>console.warn('outbox: couldn\u2019t keep',err));
+}
+function queueOutbox({boardId,content,display,replyTo,files}){
+  const e={id:outboxID(),boardId,content,display,replyTo,files,domain:state.domain,created:Date.now(),status:'uploading'};
+  files.forEach(f=>{f.outbox=e.id;if(f.status==='error')f.retry=true;}); // (one that already failed: tried again)
+  state.outbox.push(e);
+  saveOutbox(e);
+  renderOutbox();
+  driveOutbox(e);
+}
+// Waits for the message's files (starting again any that failed or never
+// started), then posts it.
+async function driveOutbox(e){
+  if(e.running||e.gone)return;
+  e.running=true;e.status='uploading';e.error='';renderOutbox();
+  try{
+    // Files picked from disk: still there? (After a restart, or a retry.)
+    for(const f of e.files){
+      if(f.status==='done'||f.job&&!f.retry)continue;
+      const src=f.stash||f.path;
+      if(!src){f.status='error';f.errorText='Gone';f.err='This pasted file wasn\u2019t kept — remove it to send the rest.';continue;}
+      const st=await window.go.main.App.OutboxFileStatus(src,f.size||0,f.mtime||0).catch(()=>({status:'ok'}));
+      if(st.status==='missing'){f.status='error';f.errorText='Not found';f.err=`It\u2019s no longer at ${src}`;f.job=null;continue;}
+      f.changed=st.status==='changed';
+      f.retry=false;f.job=runAttachment(f);
+    }
+    renderOutbox();
+    await Promise.all(e.files.map(f=>f.job).filter(Boolean));
+    if(e.gone)return;
+    const bad=e.files.filter(f=>f.status!=='done');
+    if(bad.length){
+      e.status='failed';
+      e.error=bad.length===1?`${bad[0].name}: ${bad[0].err||bad[0].errorText||'didn\u2019t upload'}`:`${bad.length} files didn\u2019t upload`;
+      failNotice(e);return;
+    }
+    if(e.domain!==state.domain||!state.wsConnected){e.status='waiting';e.error='Will send once you\u2019re connected to this server again';return;}
+    e.status='sending';renderOutbox();
+    const attachObjs=e.files.map(f=>({url:f.url,name:f.filename,mime:f.mime,...(f.spoiler?{spoiler:true}:{})}));
+    await window.go.main.App.SendMessage(e.boardId,e.content,attachObjs,e.replyTo||'');
+    e.files.forEach(f=>{if(f.preview&&f.url&&!imageBlobs.has(f.url))imageBlobs.set(f.url,Promise.resolve(f.preview));});
+    finishOutbox(e);
+  }catch(err){
+    e.status='failed';e.error='Couldn\u2019t send: '+String(err).replace(/^Error: /,'');failNotice(e);
+  }finally{e.running=false;renderOutbox();}
+}
+function failNotice(e){
+  e.autoRetry=true; // once more by itself when the connection comes back
+  if(e.boardId!==state.selectedBoardId)toast(`A message with files couldn\u2019t be sent \u2014 open #${boardName(e.boardId)||'its channel'} to retry it`,true);
+}
+// Posted, or deleted: forget it (and any pasted files kept for it).
+function finishOutbox(e){
+  e.gone=true;
+  state.outbox=state.outbox.filter(x=>x!==e);
+  window.go.main.App.OutboxRemove(e.id).catch(()=>{});
+  renderOutbox();
+}
+function deleteOutbox(e){
+  e.files.forEach(f=>{if(f.status==='converting')window.go.main.App.CancelConversion('att'+f.id);f.removed=true;});
+  finishOutbox(e);
+}
+// Leave one file out (it's gone, or keeps failing) and send the rest.
+function dropOutboxFile(e,f){
+  e.files=e.files.filter(x=>x!==f);
+  if(f.status==='converting')window.go.main.App.CancelConversion('att'+f.id);
+  f.removed=true;
+  if(!e.files.length&&!e.content){finishOutbox(e);return;}
+  saveOutbox(e);
+  driveOutbox(e);
+}
+function retryOutbox(e){
+  e.files.forEach(f=>{if(f.status!=='done')f.retry=true;});
+  driveOutbox(e);
+}
+// This server's waiting messages kept from before (the app was closed, or
+// you were on another server): shown as not sent, to retry or delete.
+async function loadOutbox(){
+  let list=[];
+  try{list=await window.go.main.App.OutboxList()||[];}catch{}
+  for(const r of list){
+    if(state.outbox.some(e=>e.id===r.id))continue; // still here from this session
+    const e={id:r.id,boardId:r.board,content:r.content,display:r.display,replyTo:r.replyTo,created:r.created,domain:state.domain,status:'failed',
+      error:'Not sent \u2014 the app closed before it finished',files:[]};
+    e.files=(r.files||[]).map(f=>({id:++attachIdCounter,name:f.name,filename:f.name,path:f.stashed?null:f.path,stash:f.stashed?f.path:null,size:f.size,mtime:f.mtime,
+      spoiler:f.spoiler,convert:f.convert,status:'error',errorText:'Not uploaded',outbox:e.id,retry:true,
+      preview:null}));
+    state.outbox.push(e);
+    // Pictures: their preview again, if they're still there.
+    for(const f of e.files)if(PREVIEWABLE_IMAGE.test(f.name)&&(f.stash||f.path))
+      window.go.main.App.ReadImageAsDataURL(f.stash||f.path).then(u=>{f.preview=u;renderOutbox();}).catch(()=>{});
+  }
+  // Waiting on this server (finished uploading while you were elsewhere): send now.
+  state.outbox.filter(e=>e.domain===state.domain&&e.status==='waiting').forEach(driveOutbox);
+  renderOutbox();
+}
+// The connection came back: anything that failed in this session gets one
+// more go by itself.
+function outboxReconnected(){
+  state.outbox.filter(e=>e.domain===state.domain&&(e.status==='waiting'||e.status==='failed'&&e.autoRetry)).forEach(e=>{e.autoRetry=false;retryOutbox(e);});
+}
+
+// Drawn in its own block, kept as the last thing in the chat (placeOutbox).
+const outboxEl=document.createElement('div');outboxEl.id='outbox';
+function renderOutbox(){
+  const mine=state.outbox.filter(e=>e.domain===state.domain&&e.boardId===state.selectedBoardId);
+  outboxEl.innerHTML='';
+  for(const e of mine)outboxEl.appendChild(outboxCard(e));
+  placeOutbox();
+}
+function placeOutbox(){
+  const c=document.getElementById('messages');if(!c)return;
+  if(!outboxEl.childElementCount){outboxEl.remove();return;}
+  if(c.lastElementChild!==outboxEl){
+    const near=(c.scrollHeight-c.scrollTop-c.clientHeight)<150;
+    c.appendChild(outboxEl);
+    if(near)c.scrollTop=c.scrollHeight;
+  }
+}
+function outboxFileStatus(f){
+  switch(f.status){
+    case 'converting':return {cls:'busy',text:`${f.convertStage||'Converting'}${f.convertPct?` ${f.convertPct}%`:''}`,pct:f.convertPct||0};
+    case 'pending':return {cls:'busy',text:`Uploading${f.uploadPct!=null?` ${f.uploadPct}%`:''}`,pct:f.uploadPct||0};
+    case 'queued':return {cls:'busy',text:'Waiting for the files before it',pct:0};
+    case 'done':return {cls:'done',text:'Uploaded',pct:100};
+    default:return {cls:'bad',text:f.err||f.errorText||'Not uploaded',pct:0};
+  }
+}
+function outboxCard(e){
+  const card=document.createElement('div');card.className='outbox-msg '+e.status;card.dataset.id=e.id;
+  const head={uploading:`${icon('progress_activity','spin')}<b>Sending when your files are up\u2026</b>`,sending:`${icon('progress_activity','spin')}<b>Sending\u2026</b>`,
+    waiting:`${icon('schedule')}<b>Waiting to send</b>`,failed:`${icon('error')}<b>Not sent</b>`}[e.status]||'';
+  const busy=e.status==='uploading'||e.status==='sending';
+  card.innerHTML=`<div class="ob-head">${head}<span class="ob-err">${esc(e.error||'')}</span><span class="ob-actions">
+      ${e.status==='failed'?`<button type="button" class="ob-retry">${icon('refresh')}Retry</button>`:''}
+      <button type="button" class="ob-delete" title="${busy?'Stop and don\u2019t send it':'Delete it — it won\u2019t be sent'}">${busy?'Cancel':'Delete'}</button></span></div>
+    ${e.display||e.content?`<div class="ob-text">${esc(e.display||e.content)}</div>`:''}
+    <div class="ob-files"></div>`;
+  const list=card.querySelector('.ob-files');
+  for(const f of e.files){
+    const st=outboxFileStatus(f);
+    const row=document.createElement('div');row.className='ob-file '+st.cls;row.dataset.item=f.id;
+    row.innerHTML=`<div class="ob-thumb">${f.preview?'':icon(fileTypeIcon(f.name,f.mime))}</div>
+      <div class="ob-info"><span class="ob-name" title="${esc(f.stash?f.name:(f.path||f.name))}">${esc(f.name)}${f.spoiler?' <span class="ob-tag">Spoiler</span>':''}${f.changed?' <span class="ob-tag" title="It\u2019s been changed since you picked it: the file as it is now is what\u2019s sent">Changed</span>':''}</span>
+        <div class="ob-bar"><div class="ob-fill" style="width:${st.pct}%"></div></div><span class="ob-state">${esc(st.text)}</span></div>
+      ${e.status==='failed'&&f.status!=='done'&&(e.files.length>1||e.content)?`<button type="button" class="ob-skip" title="Send the message without this file">${icon('close')}</button>`:''}`;
+    if(f.preview)row.querySelector('.ob-thumb').style.backgroundImage=`url("${f.preview}")`;
+    row.querySelector('.ob-skip')?.addEventListener('click',()=>dropOutboxFile(e,f));
+    list.appendChild(row);
+  }
+  card.querySelector('.ob-retry')?.addEventListener('click',()=>retryOutbox(e));
+  card.querySelector('.ob-delete').addEventListener('click',()=>deleteOutbox(e));
+  return card;
+}
+// Just one file's progress, in place (a few times a second while uploading).
+function paintOutboxFile(f){
+  const row=outboxEl.querySelector(`.ob-file[data-item="${f.id}"]`);
+  if(!row){
+    const e=state.outbox.find(x=>x.id===f.outbox);
+    if(e&&e.boardId===state.selectedBoardId&&e.domain===state.domain)renderOutbox(); // (else it's not on screen)
+    return;
+  }
+  const st=outboxFileStatus(f);
+  row.className='ob-file '+st.cls;
+  row.querySelector('.ob-fill').style.width=st.pct+'%';
+  row.querySelector('.ob-state').textContent=st.text;
 }
 
 async function goBack(){
@@ -15408,14 +15676,16 @@ function initVideoConvert(){
   });
   // Upload progress for each attachment tile ("Uploading 42%").
   window.runtime.EventsOn('upload:progress',p=>{
-    const item=state.attachQueue.find(a=>'up'+a.id===p.id);
+    const item=findAttachItem(a=>'up'+a.id===p.id);
     if(!item||item.status!=='pending')return;
-    item.uploadPct=p.percent;renderAttachQueue();
+    item.uploadPct=p.percent;
+    if(item.outbox)paintOutboxFile(item);else renderAttachQueue();
   });
   window.runtime.EventsOn('convert:progress',p=>{
-    const item=state.attachQueue.find(a=>'att'+a.id===p.id);
+    const item=findAttachItem(a=>'att'+a.id===p.id);
     if(!item||item.status!=='converting')return;
-    item.convertPct=p.percent;item.convertStage=p.stage||'Converting';renderAttachQueue();
+    item.convertPct=p.percent;item.convertStage=p.stage||'Converting';
+    if(item.outbox)paintOutboxFile(item);else renderAttachQueue();
   });
 }
 // Link previews for links you send (linkpreview.go): on unless turned off.

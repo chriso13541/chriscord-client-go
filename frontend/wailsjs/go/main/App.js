@@ -989,3 +989,27 @@ export function WatchScreen(arg1, arg2) {
 export function SetRingLevels(arg1) {
   return window['go']['main']['App']['SetRingLevels'](arg1);
 }
+
+export function OutboxFileStatus(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OutboxFileStatus'](arg1, arg2, arg3);
+}
+
+export function OutboxList() {
+  return window['go']['main']['App']['OutboxList']();
+}
+
+export function OutboxRemove(arg1) {
+  return window['go']['main']['App']['OutboxRemove'](arg1);
+}
+
+export function OutboxSave(arg1) {
+  return window['go']['main']['App']['OutboxSave'](arg1);
+}
+
+export function OutboxStash(arg1, arg2) {
+  return window['go']['main']['App']['OutboxStash'](arg1, arg2);
+}
+
+export function OutboxUnstash(arg1) {
+  return window['go']['main']['App']['OutboxUnstash'](arg1);
+}
