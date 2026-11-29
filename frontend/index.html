@@ -645,10 +645,6 @@ html.ring-grow .vs-tile.speaking { outline-width:calc(2px + var(--lvl,.3) * 2px)
 #video-stage .vs-grid { flex:1; min-height:0; display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-content:center; overflow:hidden; }
 #video-stage .vs-grid > .vs-tile { flex:none; }
 #video-stage .vs-grid > .vs-break { flex-basis:100%; height:0; margin-top:-8px; }
-.vs-tile .vs-pin { position:absolute; bottom:8px; right:8px; z-index:3; width:28px; height:28px; display:flex; align-items:center; justify-content:center; padding:0; border:none; border-radius:6px; background:rgba(0,0,0,.55); color:#fff; cursor:pointer; opacity:0; transition:opacity .15s; }
-.vs-tile:hover .vs-pin, .vs-tile .vs-pin.on, .vs-tile .vs-pin:focus-visible { opacity:1; }
-.vs-tile .vs-pin.on { background:var(--accent); }
-.vs-tile .vs-pin .ic { width:18px; height:18px; }
 .vs-tile { position:relative; background:#000; border-radius:8px; overflow:hidden; cursor:pointer; outline:2px solid transparent; outline-offset:-2px; transition:outline-color .15s; }
 .vs-tile.speaking { outline-color:var(--green); }
 .vs-tile canvas, .vs-tile video { width:100%; height:100%; object-fit:contain; display:block; background:#000; }
@@ -11630,9 +11626,9 @@ function wakeShowDue(){if(!showDueRaf)showDueRaf=requestAnimationFrame(showDueTi
 // fullscreen; the arrow hides the area without stopping anything.
 //
 // Several tiles can be focused at once (vsFocus, in the order they were
-// picked): tick them with the tick on a tile, Ctrl/⌘+click, or the right-
-// click menu. They share the big space, and the rest go in a row below. A
-// plain click still focuses just that one (or un-focuses it).
+// picked): right-click a tile → "Focus alongside others", or Ctrl/⌘+click.
+// They share the big space, and the rest go in a row below. A plain click
+// (or "Focus this stream") focuses just that one.
 let vsFocus=[];
 const isFocused=id=>vsFocus.includes(id);
 function focusOnly(id){vsFocus=vsFocus.length===1&&vsFocus[0]===id?[]:[id];}
@@ -11717,7 +11713,6 @@ function renderVideoStage(){
     }
     if(kind==='avatar'){
       tile.classList.toggle('focus',isFocused(u));
-      vsPin(tile,u);
       tile.classList.toggle('speaking',!!state.voiceSpeaking?.[`${board}:${u}`]);
       continue;
     }
@@ -11752,7 +11747,6 @@ function renderVideoStage(){
     tile.classList.toggle('focus',isFocused(u));
     tile.classList.toggle('speaking',!!state.voiceSpeaking?.[`${board}:${u}`]);
   }
-  for(const t of grid.querySelectorAll(':scope > .vs-tile'))vsPin(t,t.dataset.user);
   grid.classList.toggle('has-focus',vsFocus.length>0);
   // Keep the tiles in call order (a tile remade for a camera turning on or
   // off would otherwise jump to the end) — moved only when out of order,
@@ -11790,20 +11784,6 @@ function vsTools(tile,id,unwatch){
   t.innerHTML=(full?'':`<button type="button" data-act="expand" title="${solo?'Show everyone again':'Expand — show just this, as big as it goes'}">${icon(solo?'fullscreen_exit':'open_in_full')}</button>`)+
     `<button type="button" data-act="fullscreen" title="${full?'Exit fullscreen (Esc)':'Fullscreen'}">${icon(full?'fullscreen_exit':'fullscreen')}</button>`+
     (unwatch?`<button type="button" class="danger" data-act="unwatch" title="Stop receiving this stream">${icon('stop_screen_share')}Stop watching</button>`:'');
-}
-// The tick in a tile's corner: focus it along with any others (shown on
-// hover, and always while it's ticked).
-function vsPin(tile,id){
-  let b=tile.querySelector(':scope > .vs-pin');
-  if(!b){
-    b=document.createElement('button');b.type='button';b.className='vs-pin';b.dataset.act='pin';
-    tile.appendChild(b);
-  }
-  const on=isFocused(id),sig=on?'1':'0';
-  if(b.dataset.sig===sig)return;
-  b.dataset.sig=sig;b.classList.toggle('on',on);
-  b.title=on?'Un-focus':'Focus this too (several can be focused)';
-  b.innerHTML=icon(on?'check_box':'check_box_outline_blank');
 }
 // Their profile picture (or coloured initial) in their name chip — the
 // same avatar as in the call list.
@@ -11914,16 +11894,21 @@ function initVideo(){
     if(e.ctrlKey||e.metaKey)toggleFocus(t.dataset.user);else focusOnly(t.dataset.user);
     renderVideoStage();
   });
-  // Right-click: focus, and "only show streams".
+  // Right-click anywhere in the call area: "Only show streams"; on a tile,
+  // focusing it too. (Stopped here: the page's own right-click handler,
+  // further up, would otherwise close this menu as soon as it opened.)
   stage.addEventListener('contextmenu',e=>{
-    if(!e.target.closest('.vs-grid, .vs-head'))return;
-    e.preventDefault();
+    if(e.target.closest('.vs-tools, .vs-viewers, input'))return;
+    e.preventDefault();e.stopPropagation();
+    closeContextMenu();
     const t=e.target.closest('.vs-tile'),id=t?.dataset.user;
     const anyStreams=!!grid.querySelector('.vs-tile.screen')||vsStreamsOnly;
+    const what=t?.classList.contains('screen')?'stream':'tile';
+    const only=t&&vsFocus.length===1&&isFocused(id);
     showContextMenu([
-      t&&{label:isFocused(id)?'Un-focus':vsFocus.length?'Focus this too':'Focus',lead:icon(isFocused(id)?'check_box':'check_box_outline_blank'),action:()=>{toggleFocus(id);renderVideoStage();}},
-      t&&vsFocus.length&&!(vsFocus.length===1&&isFocused(id))&&{label:'Focus just this',lead:icon('crop_free'),action:()=>{vsFocus=[id];renderVideoStage();}},
-      vsFocus.length&&{label:'Un-focus all',lead:icon('grid_view'),action:()=>{vsFocus=[];renderVideoStage();}},
+      t&&{label:only?`Un-focus this ${what}`:`Focus this ${what}`,lead:only?'close_fullscreen':'open_in_full',action:()=>{focusOnly(id);renderVideoStage();}},
+      t&&{label:'Focus alongside others',check:isFocused(id),action:on=>{if(on!==isFocused(id))toggleFocus(id);renderVideoStage();}},
+      vsFocus.length>1&&{label:'Un-focus all',lead:'grid_view',action:()=>{vsFocus=[];renderVideoStage();}},
       '-',
       {label:'Only show streams',check:vsStreamsOnly,disabled:!anyStreams,action:on=>{
         vsStreamsOnly=on;localStorage.setItem('vsStreamsOnly',on?'1':'0');renderVideoStage();
@@ -12312,7 +12297,6 @@ function screenTileAction(act,tile){
   switch(act){
     case 'watch':watchScreen(u,true);break;
     case 'unwatch':if(vsSolo===id)vsSolo=null;watchScreen(u,false);break;
-    case 'pin':toggleFocus(id);renderVideoStage();break;
     case 'expand':
       vsSolo=vsSolo===id?null:id;
       if(vsSolo)vsFocus=[];
