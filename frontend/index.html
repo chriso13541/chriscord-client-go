@@ -1185,6 +1185,10 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 #text-viewer .tv-btns { margin-left:auto; display:flex; gap:4px; }
 #text-viewer .tv-btns .tf-btn .ic { width:19px; height:19px; }
 #text-viewer .tv-body { overflow:auto; background:var(--bg-darkest); font-size:.84rem; flex:1; min-height:120px; }
+/* The file's text can be selected and copied (the rest of the app can't:
+   body is user-select:none). Line numbers aren't part of it. */
+#text-viewer .tv-body { user-select:text; -webkit-user-select:text; cursor:text; }
+#text-viewer .tv-body ::selection { background:color-mix(in srgb, var(--accent) 45%, transparent); }
 #text-viewer .tf-btn.on { color:var(--accent); }
 .text-file .tf-btn.on { color:var(--accent); }
 .text-file .tf-more[hidden] { display:none; }
@@ -7557,6 +7561,29 @@ function initPasteOffer(){
   ov.querySelector('.tv-close').addEventListener('click',closeTextViewer);
   ov.addEventListener('mousedown',e=>{if(e.target===ov)closeTextViewer();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ov.classList.contains('hidden')){e.stopImmediatePropagation();closeTextViewer();}},true);
+  // Ctrl/⌘+A: all of the file's text, not the whole app.
+  document.addEventListener('keydown',e=>{
+    if(ov.classList.contains('hidden')||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='a'||e.altKey||e.shiftKey)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const r=document.createRange();r.selectNodeContents(ov.querySelector('.tv-body'));
+    const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+  },true);
+  // Copying: one line per line of the file. (Each line is its own block, and
+  // web views don't agree on how many line breaks to put between them.)
+  ov.querySelector('.tv-body').addEventListener('copy',e=>{
+    const sel=getSelection();if(!sel.rangeCount)return;
+    const code=ov.querySelector('.tf-code');if(!code||!sel.containsNode(code,true))return;
+    const range=sel.getRangeAt(0),out=[];
+    for(const l of code.querySelectorAll('.l')){
+      if(!range.intersectsNode(l))continue;
+      const r=document.createRange();r.selectNodeContents(l);
+      if(range.compareBoundaryPoints(Range.START_TO_START,r)>0)r.setStart(range.startContainer,range.startOffset);
+      if(range.compareBoundaryPoints(Range.END_TO_END,r)<0)r.setEnd(range.endContainer,range.endOffset);
+      out.push(r.toString().replace(/^ $/,''));
+    }
+    if(!out.length)return;
+    e.preventDefault();e.clipboardData.setData('text/plain',out.join('\n'));
+  });
 }
 
 // Linux: the web view's paste event only ever carries text — a copied
