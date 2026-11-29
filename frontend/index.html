@@ -639,8 +639,16 @@ html.ring-grow .vs-tile.speaking { outline-width:calc(2px + var(--lvl,.3) * 2px)
 #video-stage .vs-collapse .ic { width:20px; height:20px; transition:transform .15s; }
 #video-stage.collapsed .vs-collapse .ic { transform:rotate(180deg); }
 #video-stage.collapsed .vs-grid { display:none; }
-#video-stage .vs-grid { flex:1; min-height:0; display:grid; gap:8px; justify-content:center; align-content:center; overflow:hidden; }
-#video-stage .vs-grid.has-focus .vs-tile.focus { grid-column:1/-1; justify-self:center; }
+/* Rows of tiles, sized by layoutVideoStage. A flex box rather than a grid
+   so the focused tiles (several can be) can be bigger than the rest: they
+   come first, then the others, each row ended by a .vs-break. */
+#video-stage .vs-grid { flex:1; min-height:0; display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-content:center; overflow:hidden; }
+#video-stage .vs-grid > .vs-tile { flex:none; }
+#video-stage .vs-grid > .vs-break { flex-basis:100%; height:0; margin-top:-8px; }
+.vs-tile .vs-pin { position:absolute; bottom:8px; right:8px; z-index:3; width:28px; height:28px; display:flex; align-items:center; justify-content:center; padding:0; border:none; border-radius:6px; background:rgba(0,0,0,.55); color:#fff; cursor:pointer; opacity:0; transition:opacity .15s; }
+.vs-tile:hover .vs-pin, .vs-tile .vs-pin.on, .vs-tile .vs-pin:focus-visible { opacity:1; }
+.vs-tile .vs-pin.on { background:var(--accent); }
+.vs-tile .vs-pin .ic { width:18px; height:18px; }
 .vs-tile { position:relative; background:#000; border-radius:8px; overflow:hidden; cursor:pointer; outline:2px solid transparent; outline-offset:-2px; transition:outline-color .15s; }
 .vs-tile.speaking { outline-color:var(--green); }
 .vs-tile canvas, .vs-tile video { width:100%; height:100%; object-fit:contain; display:block; background:#000; }
@@ -4794,7 +4802,7 @@ function rememberVoiceForRejoin(){
     // watched again (the server forgets both when the connection drops).
     screen:scr.on&&scr.source&&localStorage.getItem('screenResume')==='1'
       ?{source:scr.source,height:scr.height,fps:scr.fps,audio:!!scr.wantAudio}:null,
-    watching:[...screenWatch],focus:vsFocus,
+    watching:[...screenWatch],focus:[...vsFocus],
   };
   // The server has already dropped us from the call; stop our side of it
   // (microphone, speaker, the dead audio connection, camera and screen
@@ -11620,7 +11628,19 @@ function wakeShowDue(){if(!showDueRaf)showDueRaf=requestAnimationFrame(showDueTi
 // Shown while you're in a call where someone (you included) has a camera
 // on. Click a tile to make it big (again to go back), double-click for
 // fullscreen; the arrow hides the area without stopping anything.
-let vsFocus=null;
+//
+// Several tiles can be focused at once (vsFocus, in the order they were
+// picked): tick them with the tick on a tile, Ctrl/⌘+click, or the right-
+// click menu. They share the big space, and the rest go in a row below. A
+// plain click still focuses just that one (or un-focuses it).
+let vsFocus=[];
+const isFocused=id=>vsFocus.includes(id);
+function focusOnly(id){vsFocus=vsFocus.length===1&&vsFocus[0]===id?[]:[id];}
+function toggleFocus(id){vsFocus=isFocused(id)?vsFocus.filter(x=>x!==id):[...vsFocus,id];}
+// "Only show streams" (right-click the call area): while anyone's sharing
+// their screen, the tiles that aren't screens (cameras, and everyone's
+// picture in the call view) are left out. Kept between calls.
+let vsStreamsOnly=localStorage.getItem('vsStreamsOnly')==='1';
 // Expanded: one tile (usually a stream — movie night) shown alone, as big as
 // the area allows, the rest hidden (and not decoded) until it's undone.
 // Separate from vsFocus, which only makes a tile bigger than the others.
@@ -11640,7 +11660,8 @@ function renderVideoStage(){
   // An expanded tile that's gone (stream ended, camera off) un-expands.
   const soloEntry=vsSolo&&everyone.find(e=>e.id===vsSolo&&e.kind!=='avatar'&&(!isScrKey(e.id)||e.user===state.username||screenWatch.has(e.user)));
   if(vsSolo&&!soloEntry)vsSolo=null;
-  const entries=vsSolo?[soloEntry]:everyone;
+  const streams=everyone.filter(e=>e.screen);
+  const entries=vsSolo?[soloEntry]:vsStreamsOnly&&streams.length?streams:everyone;
   const users=entries.map(e=>e.id);
   const pictures=entries.filter(e=>e.kind!=='avatar').map(e=>e.id);
   // Decoders for pictures no longer showing to us.
@@ -11651,9 +11672,11 @@ function renderVideoStage(){
   }
   updateCallModeUI();
   stage.classList.toggle('hidden',!users.length);
-  if(!users.length){grid.innerHTML='';vsFocus=null;return;}
-  if(vsFocus&&!users.includes(vsFocus))vsFocus=null;
-  stage.querySelector('.vs-count').textContent=vsSolo?'Expanded \u2014':callMode?'Call \u2014':entries.some(e=>e.screen)?'Video \u2014':'Cameras \u2014';
+  if(!users.length){grid.innerHTML='';vsFocus=[];return;}
+  vsFocus=vsFocus.filter(id=>users.includes(id)); // gone, or hidden: not focused
+  // (A focused tile that's only hidden by "only streams" loses its focus
+  // too; it's a picture you chose not to see.)
+  stage.querySelector('.vs-count').textContent=vsSolo?'Expanded \u2014':entries!==everyone&&!vsSolo?'Streams only \u2014':callMode?'Call \u2014':entries.some(e=>e.screen)?'Video \u2014':'Cameras \u2014';
   stage.querySelector('.vs-unsolo').classList.toggle('hidden',!vsSolo);
   stage.querySelector('.vs-who').textContent=[...new Set(entries.map(e=>e.user))].map(u=>u===state.username?`${u} (you)`:u).join(', ');
   const keep=new Set(users);
@@ -11677,7 +11700,7 @@ function renderVideoStage(){
       grid.appendChild(tile);
     }
     if(screen){
-      renderScreenTile(tile,u);tile.classList.toggle('focus',vsFocus===id);
+      renderScreenTile(tile,u);tile.classList.toggle('focus',isFocused(id));
       // Tools once there's a picture: someone's stream you're watching, or
       // your own with its preview on.
       if(u===state.username?scr.preview:screenWatch.has(u))vsTools(tile,id,u!==state.username);
@@ -11693,7 +11716,8 @@ function renderVideoStage(){
       if(flags.innerHTML!==html)flags.innerHTML=html;
     }
     if(kind==='avatar'){
-      tile.classList.toggle('focus',vsFocus===u);
+      tile.classList.toggle('focus',isFocused(u));
+      vsPin(tile,u);
       tile.classList.toggle('speaking',!!state.voiceSpeaking?.[`${board}:${u}`]);
       continue;
     }
@@ -11725,18 +11749,21 @@ function renderVideoStage(){
       if(r&&r.unsupported&&!tile.querySelector('.vs-unsup')){r.unsupported=false;showDecodeUnsupported(u,r.codec||'h264');}
     }
     vsTools(tile,id,false);
-    tile.classList.toggle('focus',vsFocus===u);
+    tile.classList.toggle('focus',isFocused(u));
     tile.classList.toggle('speaking',!!state.voiceSpeaking?.[`${board}:${u}`]);
   }
-  grid.classList.toggle('has-focus',!!vsFocus);
+  for(const t of grid.querySelectorAll(':scope > .vs-tile'))vsPin(t,t.dataset.user);
+  grid.classList.toggle('has-focus',vsFocus.length>0);
   // Keep the tiles in call order (a tile remade for a camera turning on or
   // off would otherwise jump to the end) — moved only when out of order,
   // since moving a playing video can pause it.
-  const order=entries.map(e=>e.id),now=[...grid.querySelectorAll(':scope > .vs-tile')].map(t=>t.dataset.user);
-  if(order.join('\n')!==now.join('\n'))
-    for(const id of order){const t=grid.querySelector(`:scope > .vs-tile[data-user="${CSS.escape(id)}"]`);if(t)grid.appendChild(t);}
-  // The focused one first.
-  if(vsFocus){const f=grid.querySelector('.vs-tile.focus');if(f&&grid.firstChild!==f)grid.prepend(f);}
+  // The focused ones first (in the order picked), then the rest in call
+  // order. (Row breaks between them: layoutVideoStage.)
+  const order=[...vsFocus,...entries.map(e=>e.id).filter(id=>!isFocused(id))];
+  const el=id=>grid.querySelector(`:scope > .vs-tile[data-user="${CSS.escape(id)}"]`);
+  const now=[...grid.querySelectorAll(':scope > .vs-tile')];
+  if(order.map(el).some((x,i)=>x!==now[i]))
+    for(const id of order){const t=el(id);if(t)grid.appendChild(t);}
   layoutVideoStage();
 }
 // A call tile with no camera on is the colour they chose for their profile
@@ -11764,6 +11791,20 @@ function vsTools(tile,id,unwatch){
     `<button type="button" data-act="fullscreen" title="${full?'Exit fullscreen (Esc)':'Fullscreen'}">${icon(full?'fullscreen_exit':'fullscreen')}</button>`+
     (unwatch?`<button type="button" class="danger" data-act="unwatch" title="Stop receiving this stream">${icon('stop_screen_share')}Stop watching</button>`:'');
 }
+// The tick in a tile's corner: focus it along with any others (shown on
+// hover, and always while it's ticked).
+function vsPin(tile,id){
+  let b=tile.querySelector(':scope > .vs-pin');
+  if(!b){
+    b=document.createElement('button');b.type='button';b.className='vs-pin';b.dataset.act='pin';
+    tile.appendChild(b);
+  }
+  const on=isFocused(id),sig=on?'1':'0';
+  if(b.dataset.sig===sig)return;
+  b.dataset.sig=sig;b.classList.toggle('on',on);
+  b.title=on?'Un-focus':'Focus this too (several can be focused)';
+  b.innerHTML=icon(on?'check_box':'check_box_outline_blank');
+}
 // Their profile picture (or coloured initial) in their name chip — the
 // same avatar as in the call list.
 function vsAvatar(tile,user){
@@ -11789,22 +11830,37 @@ function layoutVideoStage(){
     }
     return best;
   };
-  const focus=tiles.find(t=>t.classList.contains('focus'));
-  if(focus&&n>1){
-    const stripH=Math.max(60,Math.min(120,H*.24)),others=n-1;
-    const s=fit(others,W,stripH);
-    const fh=Math.max(40,H-gap-Math.ceil(others/s.c)*(s.tw/ar)-(Math.ceil(others/s.c)-1)*gap);
-    const fw=Math.min(W,fh*ar);
-    grid.style.gridTemplateColumns=`repeat(${s.c},${Math.floor(s.tw)}px)`;
-    for(const t of tiles){
-      const f=t===focus;
-      t.style.width=Math.floor(f?fw:s.tw)+'px';t.style.height=Math.floor(f?fw/ar:s.tw/ar)+'px';
-    }
+  const focused=tiles.filter(t=>t.classList.contains('focus')),others=tiles.filter(t=>!t.classList.contains('focus'));
+  const size=(t,w)=>{t.style.width=Math.floor(w)+'px';t.style.height=Math.floor(w/ar)+'px';};
+  // Rows end exactly where they should: a line break (.vs-break) after
+  // every so many tiles. Only breaks are added and removed here — the tiles
+  // themselves aren't moved (that can pause a video).
+  const breaksAfter=new Set();
+  const rowsOf=(list,c)=>list.forEach((t,i)=>{if((i+1)%c===0||i===list.length-1)breaksAfter.add(t);});
+  if(focused.length&&others.length){
+    // The focused ones share the space above a row (or two) of the others.
+    const stripH=Math.max(60,Math.min(120,H*.24));
+    const s=fit(others.length,W,stripH),rows=Math.ceil(others.length/s.c);
+    const fh=Math.max(40,H-gap-rows*(s.tw/ar)-(rows-1)*gap);
+    const f=fit(focused.length,W,fh);
+    focused.forEach(t=>size(t,f.tw));others.forEach(t=>size(t,s.tw));
+    rowsOf(focused,f.c);rowsOf(others,s.c);
   }else{
     const b=fit(n,W,H);
-    grid.style.gridTemplateColumns=`repeat(${b.c},${Math.floor(b.tw)}px)`;
-    for(const t of tiles){t.style.width=Math.floor(b.tw)+'px';t.style.height=Math.floor(b.tw/ar)+'px';}
+    tiles.forEach(t=>size(t,b.tw));
+    rowsOf(tiles,b.c);
   }
+  breaksAfter.delete(tiles[n-1]); // (none after the last)
+  for(const t of tiles){
+    const next=t.nextElementSibling,has=next?.classList.contains('vs-break');
+    if(breaksAfter.has(t)&&!has){const br=document.createElement('div');br.className='vs-break';t.after(br);}
+    else if(!breaksAfter.has(t)&&has)next.remove();
+  }
+  // Leftovers (two in a row, or one at the start or end).
+  grid.querySelectorAll(':scope > .vs-break').forEach(br=>{
+    const p=br.previousElementSibling;
+    if(!p||!p.classList.contains('vs-tile')||!breaksAfter.has(p))br.remove();
+  });
 }
 // ── Call view ──
 // Switches the main area between the chat (with the call's cameras and
@@ -11855,7 +11911,24 @@ function initVideo(){
     const t=e.target.closest('.vs-tile');if(!t)return;
     const b=e.target.closest('[data-act]');
     if(b){screenTileAction(b.dataset.act,t);return;}
-    vsFocus=vsFocus===t.dataset.user?null:t.dataset.user;renderVideoStage();
+    if(e.ctrlKey||e.metaKey)toggleFocus(t.dataset.user);else focusOnly(t.dataset.user);
+    renderVideoStage();
+  });
+  // Right-click: focus, and "only show streams".
+  stage.addEventListener('contextmenu',e=>{
+    if(!e.target.closest('.vs-grid, .vs-head'))return;
+    e.preventDefault();
+    const t=e.target.closest('.vs-tile'),id=t?.dataset.user;
+    const anyStreams=!!grid.querySelector('.vs-tile.screen')||vsStreamsOnly;
+    showContextMenu([
+      t&&{label:isFocused(id)?'Un-focus':vsFocus.length?'Focus this too':'Focus',lead:icon(isFocused(id)?'check_box':'check_box_outline_blank'),action:()=>{toggleFocus(id);renderVideoStage();}},
+      t&&vsFocus.length&&!(vsFocus.length===1&&isFocused(id))&&{label:'Focus just this',lead:icon('crop_free'),action:()=>{vsFocus=[id];renderVideoStage();}},
+      vsFocus.length&&{label:'Un-focus all',lead:icon('grid_view'),action:()=>{vsFocus=[];renderVideoStage();}},
+      '-',
+      {label:'Only show streams',check:vsStreamsOnly,disabled:!anyStreams,action:on=>{
+        vsStreamsOnly=on;localStorage.setItem('vsStreamsOnly',on?'1':'0');renderVideoStage();
+      }},
+    ],e.clientX,e.clientY);
   });
   grid.addEventListener('dblclick',e=>{
     const t=e.target.closest('.vs-tile');if(!t||e.target.closest('[data-act]'))return;
@@ -12135,8 +12208,10 @@ function watchScreen(user,on,{keepFocus=false}={}){
   if(on)applyStreamAudio(user);
   if(on)screenWatch.add(user);else{screenWatch.delete(user);dropRemoteVideo(scrKey(user));}
   window.go.main.App.WatchScreen(user,on).catch(err=>toast('Couldn’t '+(on?'watch':'stop watching')+': '+err,true));
-  if(on&&!keepFocus)vsFocus=scrKey(user); // a stream you open gets the big spot
-  else if(!on&&vsFocus===scrKey(user))vsFocus=null;
+  // A stream you open gets the big spot — beside the others, if you've
+  // focused several.
+  if(on&&!keepFocus)vsFocus=vsFocus.length>1?[...vsFocus.filter(x=>x!==scrKey(user)),scrKey(user)]:[scrKey(user)];
+  else if(!on)vsFocus=vsFocus.filter(x=>x!==scrKey(user));
   renderVideoStage();
 }
 function resendScreenWatches(){
@@ -12150,7 +12225,8 @@ function restoreWatchesAfterRejoin(r){
     if(state.voiceScreens.has(u))watchScreen(u,true,{keepFocus:true});
     else screenRewatch.set(u,Date.now()+REWATCH_MS);
   }
-  if(r.focus&&!vsFocus){vsFocus=r.focus;renderVideoStage();}
+  const f=Array.isArray(r.focus)?r.focus:r.focus?[r.focus]:[];
+  if(f.length&&!vsFocus.length){vsFocus=f;renderVideoStage();}
 }
 
 // ── WHO'S WATCHING YOUR SCREEN ──
@@ -12236,9 +12312,10 @@ function screenTileAction(act,tile){
   switch(act){
     case 'watch':watchScreen(u,true);break;
     case 'unwatch':if(vsSolo===id)vsSolo=null;watchScreen(u,false);break;
+    case 'pin':toggleFocus(id);renderVideoStage();break;
     case 'expand':
       vsSolo=vsSolo===id?null:id;
-      if(vsSolo)vsFocus=null;
+      if(vsSolo)vsFocus=[];
       renderVideoStage();requestAnimationFrame(layoutVideoStage);break;
     case 'noop':break;
     case 'fullscreen':fsToggle(tile);break;
