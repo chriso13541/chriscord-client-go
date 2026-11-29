@@ -31,10 +31,6 @@ import (
 // other app still holds open may survive until the next start — Windows
 // won't delete a file that's in use.)
 func (a *App) OpenAttachmentExternally(path, name string) error {
-	link, err := a.GetFileLink(path)
-	if err != nil {
-		return err
-	}
 	dir := openedDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -45,52 +41,75 @@ func (a *App) OpenAttachmentExternally(path, name string) error {
 		clean = "attachment"
 	}
 	dest := filepath.Join(dir, clean)
-
-	resp, err := http.Get(link) // no timeout: big videos can take a while
-	if err != nil {
-		return fmt.Errorf("download failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download failed: HTTP %d", resp.StatusCode)
-	}
 	f, err := os.OpenFile(dest+".part", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	total := resp.ContentLength
-	var done int64
-	last := time.Time{}
-	buf := make([]byte, 256<<10)
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
-				os.Remove(dest + ".part")
-				return werr
-			}
-			done += int64(n)
-			if time.Since(last) > 200*time.Millisecond {
-				last = time.Now()
-				runtime.EventsEmit(a.ctx, "file:open-progress", map[string]interface{}{"path": path, "done": done, "total": total})
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
+	w := &openProgress{a: a, path: path, w: f}
+
+	if strings.HasPrefix(path, fileLocalPrefix) {
+		// An encrypted attachment: its blob, decrypted on the way into the
+		// copy. (This used to fetch GetFileLink's answer over HTTP — which
+		// for these is the app's own address, not one HTTP can fetch — so
+		// "Open in video player" always failed for encrypted files.)
+		e := a.text.fileFor(path)
+		if e == nil {
 			f.Close()
 			os.Remove(dest + ".part")
-			return fmt.Errorf("download failed: %w", rerr)
+			return fmt.Errorf("that file isn't known here")
+		}
+		w.total = e.meta.Size
+		err = a.decryptTo(w, e)
+	} else {
+		// An older, unencrypted one: straight from the server.
+		var link string
+		if link, err = a.GetFileLink(path); err == nil {
+			var resp *http.Response
+			if resp, err = http.Get(link); err == nil { // no timeout: big videos can take a while
+				if resp.StatusCode != http.StatusOK {
+					err = fmt.Errorf("HTTP %d", resp.StatusCode)
+				} else {
+					w.total = resp.ContentLength
+					_, err = io.Copy(w, resp.Body)
+				}
+				resp.Body.Close()
+			}
 		}
 	}
-	f.Close()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(dest + ".part")
+		return fmt.Errorf("download failed: %w", err)
+	}
 	if err := os.Rename(dest+".part", dest); err != nil {
 		return err
 	}
+	done := w.done
 	runtime.EventsEmit(a.ctx, "file:open-progress", map[string]interface{}{"path": path, "done": done, "total": done})
 	return openWithDefaultApp(dest)
+}
+
+// openProgress writes the copy and reports how far along it is
+// ("file:open-progress", at most 5 times a second).
+type openProgress struct {
+	a     *App
+	path  string
+	w     io.Writer
+	total int64
+	done  int64
+	last  time.Time
+}
+
+func (p *openProgress) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.done += int64(n)
+	if time.Since(p.last) > 200*time.Millisecond {
+		p.last = time.Now()
+		runtime.EventsEmit(p.a.ctx, "file:open-progress", map[string]interface{}{"path": p.path, "done": p.done, "total": p.total})
+	}
+	return n, err
 }
 
 const (

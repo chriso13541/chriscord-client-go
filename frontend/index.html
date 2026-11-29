@@ -9285,9 +9285,26 @@ function buildMediaPlayer(a,kind){
     // up document-wide (see initMediaKeys), since the player's own events
     // don't always arrive there. Leaving the player hides them, except in
     // fullscreen, where there's nowhere to leave to.
-    let idleT=null;
-    const wake=()=>{wrap.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>{if(!media.paused)wrap.classList.add('idle');},2200);};
-    wrap.addEventListener('pointermove',wake);
+    //
+    // They stay up while the pointer is on them (or you're dragging the
+    // seek bar, or the volume has the keys), and every kind of activity
+    // counts: mouse and pointer movement, a click, the wheel, a touch, a
+    // key. (Pointer events alone weren't always delivered once the window
+    // went fullscreen, which left the controls hidden until you paused.)
+    let idleT=null,lastX=-1,lastY=-1;
+    const hide=()=>{
+      if(media.paused||media.ended)return;
+      if(wrap.classList.contains('seeking')||wrap.querySelector('.mp-bar:hover, .mp-vol:focus-within')){idleT=setTimeout(hide,1200);return;}
+      wrap.classList.add('idle');
+    };
+    const wake=()=>{wrap.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(hide,2500);};
+    // A "move" that didn't move (some web views send one when the pointer
+    // is hidden) doesn't count, or the controls would never go.
+    const moved=e=>{if(e.clientX===lastX&&e.clientY===lastY)return;lastX=e.clientX;lastY=e.clientY;wake();};
+    wrap._mp_moved=moved;
+    for(const ev of ['pointermove','mousemove'])wrap.addEventListener(ev,moved);
+    for(const ev of ['pointerdown','wheel','touchstart'])wrap.addEventListener(ev,wake,{passive:true});
+    media.addEventListener('pause',wake);media.addEventListener('play',wake);
     wrap.addEventListener('mouseleave',()=>{if(fsElement()===wrap)return;clearTimeout(idleT);wrap.classList.add('idle');});
     // Keyboard: clicking the player gives it the keys (see initMediaKeys).
     wrap.tabIndex=-1;
@@ -9300,19 +9317,25 @@ function buildMediaPlayer(a,kind){
       skipEl.textContent=secs<0?`\u00ab ${-secs}s`:`${secs}s \u00bb`;
       skipEl.className='mp-skip '+(secs<0?'left':'right');void skipEl.offsetWidth;skipEl.classList.add('show');
     };
-    wrap._mp={skip,toggle:()=>{toggle();wake();},wake};
+    wrap._mp={skip,toggle:()=>{toggle();wake();},wake,moved};
     initMediaKeys();
     const fsBtn=$('.mp-fs');
     fsBtn.addEventListener('click',e=>{e.stopPropagation();fsToggle(wrap);});
     document.addEventListener('fullscreenchange',()=>{
       const on=fsElement()===wrap;fsBtn.innerHTML=icon(on?'fullscreen_exit':'fullscreen');fsBtn.dataset.tip=fsBtn.title=on?'Exit fullscreen':'Fullscreen';
       if(on){wrap.focus({preventScroll:true});wake();}
+      else if(!wrap.matches(':hover'))wrap.classList.add('idle'); // back in the chat: as when the pointer leaves
     });
     media.addEventListener('dblclick',e=>{e.preventDefault();fsBtn.click();});
   }
   // A format this app can't play (e.g. MKV with HEVC video): say so, and
   // offer to open it in the computer's own player, or download it.
   if(a.external){ // a linked video, loaded from where it's hosted: if it won't play, the embed goes
+    // Nothing is fetched from that site until you press play: it's whoever
+    // posted the link's site, and loading it on sight would tell them the
+    // address of everyone who scrolled past it (the "den of thieves" rule:
+    // the other side may be trying to learn about you).
+    media.preload='none';
     media.src=a.url;
     media.addEventListener('error',()=>wrap.remove(),{once:true});
   }else if(IS_LINUX){
@@ -9355,7 +9378,11 @@ function initMediaKeys(){
     else return;
     e.preventDefault();e.stopPropagation();
   });
-  document.addEventListener('pointermove',()=>{fsElement()?._mp?.wake();},true);
+  // Fullscreen: activity anywhere brings the controls back (see buildMediaPlayer).
+  const fsMoved=e=>fsElement()?._mp?.moved(e);
+  const fsWake=()=>fsElement()?._mp?.wake();
+  for(const ev of ['pointermove','mousemove'])window.addEventListener(ev,fsMoved,{capture:true,passive:true});
+  for(const ev of ['pointerdown','wheel','touchstart','keydown'])window.addEventListener(ev,fsWake,{capture:true,passive:true});
 }
 // onUnplayable(code) is called if the file still won't load with a fresh
 // link — i.e. the format itself can't be played here, not an expired link.
@@ -9465,7 +9492,13 @@ function attachMediaSource(el,rel,onUnplayable){
   let retrying=false,refreshed=false;
   getMediaLink(rel).then(u=>{el.src=u;}).catch(err=>console.error('media link failed:',err));
   el.addEventListener('loadeddata',()=>{retrying=false;refreshed=false;});
+  // An encrypted attachment is served by the app itself (filecrypt.go): its
+  // address never expires, so a failure to decode is the file, straight away.
+  // (The fresh-link retry below is for older, unencrypted attachments, whose
+  // server links last 5 minutes.)
+  const local=rel.startsWith('/e2ee-file/');
   el.addEventListener('error',async()=>{
+    if(local&&el.error&&(el.error.code===3||el.error.code===4)){onUnplayable?.(el.error.code);return;}
     // Failing again right after a fresh link: it's the file, not the link.
     if(refreshed&&el.error&&(el.error.code===3||el.error.code===4)){onUnplayable?.(el.error.code);return;}
     if(retrying)return;
