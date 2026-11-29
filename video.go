@@ -15,7 +15,6 @@ import (
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v3"
 	"github.com/pion/webrtc/v3/pkg/media"
-	"github.com/pion/webrtc/v3/pkg/media/samplebuilder"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -33,7 +32,7 @@ import (
 // says which at startup (SetVideoCodec); each person's choice travels
 // with their stream, so senders don't have to agree.
 // Everyone else's video arrives here as RTP, is put back together into
-// whole frames (samplebuilder), and goes to the page as raw bytes
+// whole frames (videoframes.go), and goes to the page as raw bytes
 // (media.go) for it to decode and draw. So the server only ever forwards
 // packets, and nothing here decodes or encodes video.
 //
@@ -309,62 +308,135 @@ func (s *VoiceSession) handleRemoteVideo(track *webrtc.TrackRemote) {
 		user, kind = strings.TrimPrefix(track.ID(), "screen-"), "screen"
 	}
 	codec := "vp8"
-	var depacketizer rtp.Depacketizer = &codecs.VP8Packet{}
+	newDep := func() rtp.Depacketizer { return &codecs.VP8Packet{} }
 	isKey := func(f []byte) bool { return f[0]&0x01 == 0 } // VP8 frame tag: bit 0 clear = keyframe
 	kindByte := byte(kindVP8)
 	if strings.EqualFold(track.Codec().MimeType, webrtc.MimeTypeH264) {
 		codec = "h264"
-		depacketizer = &codecs.H264Packet{} // gives Annex B, which the page's decoder takes
+		newDep = func() rtp.Depacketizer { return &codecs.H264Packet{} } // gives Annex B, which the page's decoder takes
 		isKey = h264HasKeyframe
 		kindByte = kindH264
 	}
 	log.Printf("video: receiving %s's %s (%s)", user, kind, codec)
-	// The picture can only start from a keyframe.
-	if kind == "screen" {
-		go s.app.RequestScreenKeyframe(user)
-	} else {
-		go s.app.RequestVideoKeyframe(user)
+	askKey := func() {
+		if kind == "screen" {
+			go s.app.RequestScreenKeyframe(user)
+		} else {
+			go s.app.RequestVideoKeyframe(user)
+		}
 	}
-	builder := samplebuilder.New(512, depacketizer, 90000)
+	// The picture can only start from a keyframe.
+	askKey()
+	// Packets are read on their own goroutine, so a missing packet's time
+	// can run out (videoframes.go) even when nothing else is arriving.
+	packets := make(chan *rtp.Packet, 512)
+	go func() {
+		defer close(packets)
+		for {
+			packet, _, err := track.ReadRTP()
+			if err != nil {
+				return
+			}
+			select {
+			case packets <- packet:
+			case <-s.stopped:
+				return
+			}
+		}
+	}()
+	asm := newFrameAssembler(newDep)
 	var once sync.Once
 	var unwrap tsUnwrap
-	// A screen's frames go to the page from its first keyframe: a new
-	// section (switching between someone's full and smaller version) starts
-	// with whatever was in flight, and the page's decoder can't start from
-	// that. Asked for again every second until one comes.
-	waitKey := kind == "screen"
+	// Frames go to the page from a keyframe: at the start (a new section,
+	// e.g. switching between someone's full and smaller screen, starts with
+	// whatever was in flight), and after a frame was lost — the frames
+	// after it build on a picture the decoder never got, which shows as a
+	// frozen or smeared picture until a keyframe. Asked for again every
+	// second until one comes.
+	waitKey := true
 	keyAsked := time.Now()
+	lossLogged := time.Time{}
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
 	for {
+		var tick <-chan time.Time
+		now := time.Now()
+		wait := asm.wait(now)
+		if asm.stuck(now) > 0 && (wait == 0 || wait > 200*time.Millisecond) {
+			wait = 200 * time.Millisecond // keep an eye on a frame that isn't finishing
+		}
+		if wait > 0 {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(wait)
+			tick = timer.C
+		}
 		select {
 		case <-s.stopped:
 			return
-		default:
+		case packet, ok := <-packets:
+			if !ok {
+				return
+			}
+			asm.push(packet, time.Now())
+			// Take whatever else has already arrived before building frames.
+		more:
+			for {
+				select {
+				case p, ok := <-packets:
+					if !ok {
+						break more
+					}
+					asm.push(p, time.Now())
+				default:
+					break more
+				}
+			}
+		case <-tick:
 		}
-		packet, _, err := track.ReadRTP()
-		if err != nil {
-			return
+		now = time.Now()
+		// A frame that never finished (its last packet lost, and nothing
+		// sent since — a still screen): ask for a fresh picture. The sharer
+		// sends it even when its screen isn't changing (resendIfIdle).
+		if asm.stuck(now) > 500*time.Millisecond && time.Since(keyAsked) > time.Second {
+			keyAsked = now
+			waitKey = true
+			askKey()
 		}
-		builder.Push(packet)
 		for {
-			sample := builder.Pop()
-			if sample == nil {
+			data, ts, dropped, ok := asm.pop(now)
+			if !ok {
 				break
 			}
-			if len(sample.Data) == 0 {
+			if dropped {
+				if time.Since(lossLogged) > 10*time.Second {
+					lossLogged = time.Now()
+					log.Printf("video: lost part of %s's %s — waiting for a keyframe", user, kind)
+				}
+				if !waitKey || time.Since(keyAsked) > time.Second {
+					keyAsked = time.Now()
+					askKey()
+				}
+				waitKey = true
+			}
+			if len(data) == 0 {
 				continue
 			}
 			// Decrypt (e2ee.go): what comes out is the frame as it was
 			// encoded. One that doesn't open is skipped, like a lost one.
-			frame, ok := s.app.e2ee.open(user, kindByte, sample.Data)
+			frame, ok := s.app.e2ee.open(user, kindByte, data)
 			if !ok || len(frame) == 0 {
 				continue
 			}
-			sample.Data = frame
 			if waitKey {
-				if !isKey(sample.Data) {
+				if !isKey(frame) {
 					if time.Since(keyAsked) > time.Second {
 						keyAsked = time.Now()
-						go s.app.RequestScreenKeyframe(user)
+						askKey()
 					}
 					continue
 				}
@@ -373,14 +445,14 @@ func (s *VoiceSession) handleRemoteVideo(track *webrtc.TrackRemote) {
 			once.Do(func() { log.Printf("video: first %s frame from %s", kind, user) })
 			capMs := 0.0
 			if kind == "screen" {
-				capMs = unwrap.ms(sample.PacketTimestamp, 90000)
+				capMs = unwrap.ms(ts, 90000)
 			}
 			// To the page as raw bytes (media.go).
 			mk := mediaCamera
 			if kind == "screen" {
 				mk = mediaScreen
 			}
-			videoOut.push(mk, user, codec, isKey(sample.Data), capMs, sample.Data)
+			videoOut.push(mk, user, codec, isKey(frame), capMs, frame)
 		}
 	}
 }

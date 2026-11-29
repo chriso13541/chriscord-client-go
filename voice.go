@@ -920,7 +920,9 @@ func (s *VoiceSession) startCapture(micName string) error {
 				log.Printf("voice: microphone stopped: %v", err)
 				return
 			}
-			if s.muted.Load() {
+			// Muted, or held shut by push to talk (key not down) or push to
+			// mute (key down) — keybinds.go.
+			if s.muted.Load() || !micGateOpen() {
 				// Still draining the stream above to keep it healthy, but
 				// nothing gets encoded or sent while muted — this is a
 				// real "not transmitting" mute, not just silence sent
@@ -955,7 +957,10 @@ func (s *VoiceSession) startCapture(micName string) error {
 				wailsruntime.EventsEmit(s.ctx, "voice:speaking", open)
 				s.app.sendSpeaking(s.boardID, open)
 			}
-			if !open {
+			// Push to talk sends everything while the key is held, whatever
+			// the input sensitivity (as on Discord); the ring still follows
+			// your voice.
+			if !open && !pushToTalkMode() {
 				clear(s.captureBuf)
 			}
 			n, err := s.encoder.Encode(s.captureBuf, encoded)

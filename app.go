@@ -88,6 +88,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startUpdateWatcher()
 	go a.placeWindowAtStart()
 	a.startGameWatcher()
+	a.startNetWatcher() // VPN on/off, Wi-Fi switches: reconnect in seconds (netwatch.go)
 	startOpenedSweeper() // decrypted copies opened in other apps (openfile.go)
 }
 
@@ -131,8 +132,16 @@ func (a *App) doGET(path string, out interface{}) error {
 }
 
 func postJSON(url string, body, out interface{}) error {
+	return postJSONCtx(context.Background(), url, body, out)
+}
+
+// postJSONCtx is postJSON, given up on when ctx ends.
+func postJSONCtx(ctx context.Context, url string, body, out interface{}) error {
 	data, _ := json.Marshal(body)
-	resp, err := http.Post(url, "application/json", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(data))
+	if err != nil { return err }
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil { return fmt.Errorf("network error: %w", err) }
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -957,7 +966,15 @@ func (a *App) fetchUserPfpNet(username string) ([]byte, error) {
 }
 
 func (a *App) GetServerInfo(domain string) (*ServerInfo, error) {
-	resp, err := http.Get(normaliseHTTP(domain) + "/api/info")
+	ctx, cancel := netAwareContext(15 * time.Second)
+	defer cancel()
+	return getServerInfoCtx(ctx, domain)
+}
+
+func getServerInfoCtx(ctx context.Context, domain string) (*ServerInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", normaliseHTTP(domain)+"/api/info", nil)
+	if err != nil { return nil, err }
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil { return nil, fmt.Errorf("cannot reach server: %w", err) }
 	defer resp.Body.Close()
 	var info ServerInfo
@@ -1022,10 +1039,10 @@ func (a *App) PingServer() (int64, error) {
 
 // requestChallenge asks the host for a nonce to sign, proving control of
 // publicKeyHex without ever sending the private key over the wire.
-func requestChallenge(base, publicKeyHex string) (string, error) {
+func requestChallenge(ctx context.Context, base, publicKeyHex string) (string, error) {
 	var resp ChallengeResponse
 	body := map[string]string{"public_key": publicKeyHex}
-	if err := postJSON(base+"/api/challenge", body, &resp); err != nil {
+	if err := postJSONCtx(ctx, base+"/api/challenge", body, &resp); err != nil {
 		return "", fmt.Errorf("challenge failed: %w", err)
 	}
 	return resp.Nonce, nil
@@ -1051,6 +1068,14 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	if a.account == nil { return fmt.Errorf("no account unlocked") }
 	if a.ws != nil { a.ws.Close(); a.ws = nil }
 
+	// Every step below is bounded (and dropped if the network changes under
+	// it): this holds a.mu, and a request stuck on a dead network used to
+	// hold it — and the reconnect — for minutes. Fresh connections only:
+	// pooled ones may be from before a VPN went on or off (netwatch.go).
+	ctx, cancel := netAwareContext(connectTimeout)
+	defer cancel()
+	dropPooledConnections()
+
 	base := normaliseHTTP(domain)
 	pubHex := hex.EncodeToString(a.account.PublicKey)
 
@@ -1061,7 +1086,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	var joinResp JoinResponse
 	for attempt := 0; ; attempt++ {
 		// 1. Get a nonce bound to our public key.
-		nonce, err := requestChallenge(base, pubHex)
+		nonce, err := requestChallenge(ctx, base, pubHex)
 		if err != nil { return err }
 
 		// 2. Sign the *raw* nonce bytes (the server hex-decodes before verifying),
@@ -1079,7 +1104,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		}
 		if serverKey != "" { joinBody["server_key"] = serverKey }
 		if invite != "" { joinBody["invite"] = invite }
-		err = postJSON(base+"/api/join", joinBody, &joinResp)
+		err = postJSONCtx(ctx, base+"/api/join", joinBody, &joinResp)
 		if err == nil { break }
 		if registered := registeredAs(err.Error()); attempt == 0 && registered != "" && registered != username {
 			username = registered
@@ -1095,7 +1120,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	encPresence.Store(joinResp.EncryptedPresence)
 
 	displayName := domain
-	if info, err := a.GetServerInfo(domain); err == nil { displayName = info.Name }
+	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name }
 	customName := ""
 	for _, s := range a.servers {
 		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself
@@ -1111,7 +1136,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		status = "online"
 	}
 	wsURL := httpToWS(base) + "/ws?token=" + a.token + "&status=" + url.QueryEscape(status)
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	conn, _, err := wsDialer.DialContext(ctx, wsURL, nil)
 	if err != nil { return fmt.Errorf("websocket failed: %w", err) }
 	watchConnection(conn)
 	a.ws = conn
@@ -1256,8 +1281,8 @@ type pfpUpdatedEvent struct {
 // the read fails, wsReader ends, and the frontend gets ws:disconnected
 // (stopping a call's audio and starting to reconnect) within seconds.
 const (
-	wsPingEvery = 10 * time.Second
-	wsDeadAfter = 25 * time.Second
+	wsPingEvery = 5 * time.Second
+	wsDeadAfter = 15 * time.Second
 )
 
 func watchConnection(conn *websocket.Conn) {

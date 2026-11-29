@@ -446,7 +446,28 @@ func cameraBitrate(w, h, fps int) int {
 // encoderArgsLive: low-latency settings — no B-frames (they add delay),
 // constant bitrate, a keyframe every 2 s so anyone joining or recovering
 // gets a picture quickly, Constrained Baseline to match the call's codec.
+//
+// "Every 2 s" is by the clock (-force_key_frames), not only every 2 s'
+// worth of frames (-g): a screen captured with Windows Graphics Capture
+// only makes a frame when something on it changes, so on a mostly still
+// screen (a caret blinking, a clock ticking) fps*2 frames can take minutes,
+// and FFmpeg can't be asked for a keyframe part-way through. A viewer who
+// lost a frame showed a frozen picture until then. Forced keyframes are
+// made IDR (the kind a decoder can start from, and that h264HasKeyframe
+// looks for).
 func encoderArgsLive(enc string, bitrate, fps int, screen bool) []string {
+	args := encoderArgsLiveBase(enc, bitrate, fps, screen)
+	args = append(args, "-force_key_frames", "expr:gte(t,n_forced*2)")
+	switch enc {
+	case "h264_qsv":
+		args = append(args, "-forced_idr", "1")
+	case "libx264":
+		args = append(args, "-forced-idr", "1")
+	}
+	return args
+}
+
+func encoderArgsLiveBase(enc string, bitrate, fps int, screen bool) []string {
 	b := strconv.Itoa(bitrate)
 	half := strconv.Itoa(bitrate / 2)
 	gop := strconv.Itoa(fps * 2)

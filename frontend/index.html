@@ -1777,6 +1777,18 @@ body.custom-titlebar .modal-overlay, body.custom-titlebar #lightbox, body.custom
 #settings-content { flex:1; padding:56px 40px; overflow-y:auto; max-width:640px; }
 #settings-content.wide { max-width:1040px; }
 .settings-tab-pane { display:none; }
+/* Settings → Keybinds */
+#kb-list { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+.kb-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px; align-items:center; padding:10px; border:1px solid var(--border); border-radius:8px; }
+.kb-row select { margin:0; }
+.kb-rec { margin:0; min-height:34px; text-align:left; display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+.kb-rec.recording { border-color:var(--red); color:var(--red-light); }
+.kb-row .kb-del { margin:0; }
+.kb-row .kb-note { grid-column:1 / -1; margin:0; font-size:.78rem; color:var(--text-muted); }
+.kb-row .kb-note.warn { color:var(--yellow); }
+.kb-empty { color:var(--text-muted); font-size:.88rem; padding:6px 0; }
+.kb-fixed { display:flex; justify-content:space-between; align-items:center; padding:6px 0; font-size:.88rem; color:var(--text); }
+.kb-keys kbd, .kb-rec kbd { display:inline-block; padding:1px 6px; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; font:600 .78rem/1.5 inherit; color:var(--text-strong); background:var(--bg-mid); }
 .settings-tab-pane.active { display:block; }
 .settings-tab-pane h2 { font-size:1.3rem; margin-bottom:20px; }
 .settings-label { display:block; font-size:.78rem; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); margin:18px 0 6px; }
@@ -2661,6 +2673,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
     <div class="settings-tab" data-tab="bots">Bots</div>
     <div class="settings-tab" data-tab="appearance">Appearance</div>
     <div class="settings-tab" data-tab="voice">Voice &amp; Video</div>
+    <div class="settings-tab" data-tab="keybinds">Keybinds</div>
     <div class="settings-tab" data-tab="screenshare">Screen Sharing</div>
     <div class="settings-tab" data-tab="performance">Performance</div>
     <div class="settings-tab" data-tab="system">System</div>
@@ -3014,6 +3027,18 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
       </div>
     </div>
 
+    <div id="settings-tab-keybinds" class="settings-tab-pane">
+      <h2>Keybinds</h2>
+      <p class="settings-hint" style="margin-top:0" id="kb-where"></p>
+      <button class="settings-secondary-btn" type="button" id="kb-add"><svg class="ic" aria-hidden="true"><use href="#ic-add"/></svg>Add a Keybind</button>
+      <div id="kb-list"></div>
+      <h3 class="settings-sub">Built-in shortcuts</h3>
+      <p class="settings-hint" style="margin-top:0">These work while Chriscord's window is focused, as on Discord. A keybind above with the same keys takes over.</p>
+      <div class="kb-fixed"><span>Toggle Mute</span><span class="kb-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>M</kbd></span></div>
+      <div class="kb-fixed"><span>Toggle Deafen</span><span class="kb-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>D</kbd></span></div>
+      <div class="kb-fixed"><span>Zoom in / out / reset</span><span class="kb-keys"><kbd>Ctrl</kbd><kbd>+</kbd> <kbd>Ctrl</kbd><kbd>-</kbd> <kbd>Ctrl</kbd><kbd>0</kbd></span></div>
+    </div>
+
     <div id="settings-tab-screenshare" class="settings-tab-pane">
       <h2>Screen Sharing</h2>
       <h3 class="settings-sub" style="margin-top:0">Sharing your screen</h3>
@@ -3047,6 +3072,16 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
       <div class="slider-row"><input type="range" id="output-volume" min="0" max="200" step="1"><span class="slider-val" id="output-volume-val">100%</span></div>
       <label class="check-row"><input type="checkbox" id="voice-smoothing"> Smooth out network hiccups</label>
       <p class="settings-hint" style="margin-top:0">When someone's connection stutters, their voice can fall behind. This catches it back up by shortening the pauses between their words (and, if it has to, trimming a few milliseconds of speech without changing how they sound). Turn off to skip ahead instead.</p>
+
+      <label class="settings-label">Input Mode</label>
+      <label class="check-row"><input type="radio" name="input-mode" value="voice_activity"> Voice Activity</label>
+      <label class="check-row"><input type="radio" name="input-mode" value="push_to_talk"> Push to Talk</label>
+      <div id="ptt-opts" class="hidden">
+        <p class="settings-hint" style="margin-top:0" id="ptt-key-hint"></p>
+        <label class="settings-label" for="ptt-delay">Push to Talk Release Delay</label>
+        <div class="slider-row"><input type="range" id="ptt-delay" min="0" max="2000" step="10" aria-label="Push to talk release delay"><span class="slider-val" id="ptt-delay-val">20 ms</span></div>
+        <p class="settings-hint" style="margin-top:4px">How long your microphone stays on after you let go of the key, so the end of what you say isn't cut off. While the key is held everything is sent, whatever the input sensitivity below.</p>
+      </div>
 
       <label class="settings-label">Input Sensitivity</label>
       <label class="check-row"><input type="checkbox" id="sens-auto"> Automatically determine input sensitivity</label>
@@ -4756,14 +4791,32 @@ function renderPingPanel(){
 // waiting to be told, the client just retries the connection itself on a
 // timer until it succeeds, which gets to the same place (no manual leave
 // and rejoin) without needing the server to do anything differently.
-const RECONNECT_INTERVAL_MS=5000;
-let reconnectTimerId=null;
-function scheduleReconnect(){
-  if(reconnectTimerId)return; // already have one pending
-  reconnectTimerId=setTimeout(attemptReconnect,RECONNECT_INTERVAL_MS);
+// The first tries come quickly (most drops are a blip: a VPN switching on,
+// Wi-Fi changing), then settle at every 5 s. And when the computer's network
+// changes (net:changed, from netwatch.go) a try happens straight away —
+// whatever was being waited on was on the old network.
+const RECONNECT_STEPS_MS=[500,1500,3000,5000];
+// reconnectWanted: the connection dropped and we're trying to get it back
+// (not left on purpose, not kicked) — state.domain stays set after leaving.
+let reconnectTimerId=null,reconnectTries=0,reconnectInFlight=false,reconnectAgain=false,reconnectWanted=false;
+function scheduleReconnect(ms){
+  reconnectWanted=true;
+  if(reconnectTimerId||reconnectInFlight)return; // already have one pending
+  const wait=ms??RECONNECT_STEPS_MS[Math.min(reconnectTries,RECONNECT_STEPS_MS.length-1)];
+  reconnectTries++;
+  reconnectTimerId=setTimeout(attemptReconnect,wait);
 }
 function cancelReconnect(){
   if(reconnectTimerId){clearTimeout(reconnectTimerId);reconnectTimerId=null;}
+  reconnectTries=0;reconnectWanted=false;
+}
+// The network changed: if we're down, try now rather than at the next step.
+function reconnectNow(){
+  if(!reconnectWanted||state.wsConnected||!state.domain)return;
+  if(reconnectInFlight){reconnectAgain=true;return;} // the try in progress is on the old network
+  if(reconnectTimerId){clearTimeout(reconnectTimerId);reconnectTimerId=null;}
+  reconnectTries=0;
+  attemptReconnect();
 }
 // ── VOICE: REJOIN AFTER A DROPPED CONNECTION ─────────────────────
 // If the connection to the server drops while you're in a call, the call
@@ -4848,11 +4901,14 @@ async function rejoinVoiceAfterReconnect(){
 }
 async function attemptReconnect(){
   reconnectTimerId=null;
-  if(state.wsConnected||!state.domain)return; // already back some other way, or nothing to reconnect to
+  if(state.wsConnected||!state.domain||reconnectInFlight)return; // already back some other way, or nothing to reconnect to
   const serverKey=state.servers.find(s=>s.domain===state.domain)?.server_key||'';
+  const domain=state.domain;
+  reconnectInFlight=true;reconnectAgain=false;
   try{
-    await window.go.main.App.Connect(state.domain,serverKey);
-    state.wsConnected=true;state.lastPingMs=null;
+    await window.go.main.App.Connect(domain,serverKey);
+    reconnectInFlight=false;
+    state.wsConnected=true;state.lastPingMs=null;reconnectTries=0;reconnectWanted=false;
     updateStatusDotColor();startPingLoop();
     toast('Reconnected to server.');
     outboxReconnected();
@@ -4863,7 +4919,12 @@ async function attemptReconnect(){
     }
     rejoinVoiceAfterReconnect();
   }catch(err){
-    scheduleReconnect(); // still down — try again shortly, silently (no toast spam per attempt)
+    reconnectInFlight=false;
+    if(!reconnectWanted)return; // left the server (or were kicked) meanwhile
+    // still down — try again shortly, silently (no toast spam per attempt);
+    // at once if the network changed while this try was under way
+    if(reconnectAgain){reconnectAgain=false;scheduleReconnect(250);}
+    else scheduleReconnect();
   }
 }
 // Opening the panel pings right away and then every 2 s while it's open;
@@ -5546,6 +5607,259 @@ async function toggleMute(){
   }catch(err){toast('Failed to toggle mute: '+err,true);}
 }
 
+// ── KEYBINDS ─────────────────────────────────────────────────────
+// Settings → Keybinds, as on Discord: actions bound to key combinations
+// that work while Chriscord is in the background. The list lives here
+// (localStorage) and is handed to Go (keybinds.go), which watches the
+// keyboard and handles push to talk/mute itself; everything else comes
+// back as "keybind:fire" and runs exactly as clicking its button would.
+// Where Go can't see keys in other windows (Wayland, macOS — and the mouse
+// side buttons on X11), this page watches for them while it has focus.
+const KB_ACTIONS=[
+  {id:'push_to_talk',label:'Push to Talk',note:'Hold to talk. Only while Input Mode is Push to Talk (Voice & Video).'},
+  {id:'push_to_mute',label:'Push to Mute',note:'Hold to stop sending your voice, in either input mode.'},
+  {id:'toggle_mute',label:'Toggle Mute'},
+  {id:'toggle_deafen',label:'Toggle Deafen'},
+  {id:'toggle_input_mode',label:'Toggle Voice Activity Mode',note:'Switches between Voice Activity and Push to Talk.'},
+  {id:'toggle_noise',label:'Toggle Noise Suppression'},
+  {id:'toggle_camera',label:'Toggle Camera'},
+  {id:'toggle_screen_share',label:'Toggle Screen Share',note:'Starting a share brings Chriscord up so you can pick what to share.'},
+  {id:'disconnect_voice',label:'Disconnect from Voice'},
+];
+const KB_MODS=['Ctrl','Shift','Alt','Meta'];
+const KB_MOD_CODES={ControlLeft:'Ctrl',ControlRight:'Ctrl',ShiftLeft:'Shift',ShiftRight:'Shift',AltLeft:'Alt',AltRight:'Alt',MetaLeft:'Meta',MetaRight:'Meta'};
+const KB_PUSH=new Set(['push_to_talk','push_to_mute']);
+let keybinds=(()=>{try{const v=JSON.parse(localStorage.getItem('keybinds')||'[]');return Array.isArray(v)?v.filter(b=>b&&b.id&&b.action):[];}catch{return [];}})();
+let kbSupport={global:false,mouse:false,reason:''};
+let kbRec=null; // the row being recorded: {id, mods:Set, done:fn}
+const kbMeta=()=>/Mac/i.test(navigator.platform)?'Cmd':'Win';
+function kbKeyName(code){
+  if(!code)return '';
+  if(/^Key[A-Z]$/.test(code))return code.slice(3);
+  if(/^Digit\d$/.test(code))return code.slice(5);
+  if(/^Numpad\d$/.test(code))return 'Num '+code.slice(6);
+  if(/^Mouse\d$/.test(code))return 'Mouse '+code.slice(5);
+  const side=code.match(/^(Control|Shift|Alt|Meta)(Left|Right)$/);
+  if(side)return `${side[2]==='Right'?'Right ':'Left '}${{Control:'Ctrl',Shift:'Shift',Alt:'Alt',Meta:kbMeta()}[side[1]]}`;
+  return ({Backquote:'`',Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']',Backslash:'\\',Semicolon:';',Quote:'\'',Comma:',',Period:'.',Slash:'/',
+    IntlBackslash:'\\ (ISO)',Space:'Space',ArrowUp:'\u2191',ArrowDown:'\u2193',ArrowLeft:'\u2190',ArrowRight:'\u2192',Escape:'Esc',Backspace:'Backspace',
+    NumpadAdd:'Num +',NumpadSubtract:'Num -',NumpadMultiply:'Num *',NumpadDivide:'Num /',NumpadDecimal:'Num .',NumpadEnter:'Num Enter',
+    PageUp:'Page Up',PageDown:'Page Down',CapsLock:'Caps Lock',ScrollLock:'Scroll Lock',NumLock:'Num Lock',PrintScreen:'Print Screen',ContextMenu:'Menu',
+    MediaPlayPause:'Play/Pause',MediaTrackNext:'Next Track',MediaTrackPrevious:'Previous Track',MediaStop:'Stop',
+    AudioVolumeMute:'Volume Mute',AudioVolumeUp:'Volume Up',AudioVolumeDown:'Volume Down'})[code]||code;
+}
+function kbModName(m){return m==='Meta'?kbMeta():m;}
+function kbComboHTML(b){
+  if(!b.key)return '';
+  const self=KB_MOD_CODES[b.key];
+  return [...KB_MODS.filter(m=>(b.mods||[]).includes(m)&&m!==self).map(kbModName),kbKeyName(b.key)].map(k=>`<kbd>${esc(k)}</kbd>`).join('');
+}
+function kbComboText(b){return b?.key?[...KB_MODS.filter(m=>(b.mods||[]).includes(m)&&m!==KB_MOD_CODES[b.key]).map(kbModName),kbKeyName(b.key)].join('+'):'';}
+const kbSameCombo=(a,b)=>a.key===b.key&&KB_MODS.every(m=>(a.mods||[]).includes(m)===(b.mods||[]).includes(m));
+// Is this keybind watched by this page rather than by Go?
+const kbPageWatches=b=>!kbSupport.global||((b.key==='Mouse4'||b.key==='Mouse5')&&!kbSupport.mouse);
+function saveKeybinds(){
+  localStorage.setItem('keybinds',JSON.stringify(keybinds));
+  window.go?.main?.App?.SetKeybinds?.(keybinds.filter(b=>b.key))?.catch?.(()=>{});
+  kbPageReset();
+  renderPttHint();
+}
+function renderKeybinds(){
+  const where=document.getElementById('kb-where');
+  if(where)where.textContent=kbSupport.global
+    ?'Keybinds work everywhere — in games and other apps too, not just while Chriscord is open in front.'+(kbSupport.mouse?'':' Mouse 4 and 5 work while Chriscord is focused.')
+    :(kbSupport.reason||'Keybinds work while Chriscord is the focused window.');
+  const list=document.getElementById('kb-list');if(!list)return;
+  if(!keybinds.length){list.innerHTML='<div class="kb-empty">No keybinds yet.</div>';return;}
+  list.innerHTML='';
+  for(const b of keybinds){
+    const row=document.createElement('div');row.className='kb-row';row.dataset.id=b.id;
+    const sel=document.createElement('select');sel.setAttribute('aria-label','Action');
+    sel.innerHTML=KB_ACTIONS.map(a=>`<option value="${a.id}"${a.id===b.action?' selected':''}>${esc(a.label)}</option>`).join('');
+    sel.onchange=()=>{b.action=sel.value;saveKeybinds();renderKeybinds();};
+    const rec=document.createElement('button');rec.type='button';rec.className='settings-secondary-btn kb-rec';
+    const recording=kbRec?.id===b.id;
+    rec.classList.toggle('recording',recording);
+    rec.innerHTML=recording?'Press a key or combination\u2026':(b.key?kbComboHTML(b):'<span style="opacity:.6">Click to record</span>');
+    rec.title=recording?'Esc to cancel':'Click to record a new key combination';
+    rec.onclick=()=>recording?kbStopRecording():kbStartRecording(b.id);
+    const del=document.createElement('button');del.type='button';del.className='settings-secondary-btn danger kb-del';
+    del.innerHTML=icon('delete');del.title='Remove keybind';del.setAttribute('aria-label','Remove keybind');
+    del.onclick=()=>{if(kbRec?.id===b.id)kbStopRecording();keybinds=keybinds.filter(x=>x!==b);saveKeybinds();renderKeybinds();};
+    row.append(sel,rec,del);
+    const notes=[];
+    const act=KB_ACTIONS.find(a=>a.id===b.action);
+    if(act?.note)notes.push([act.note,false]);
+    if(b.action==='push_to_talk'&&inputMode()!=='push_to_talk')notes.push(['Input Mode is Voice Activity right now, so this does nothing until you switch to Push to Talk.',true]);
+    if(b.key&&keybinds.some(o=>o!==b&&o.key&&kbSameCombo(o,b)))notes.push(['Another keybind uses the same keys — both will run.',true]);
+    if(b.key&&!KB_MOD_CODES[b.key]&&!(b.mods||[]).length&&!/^(Mouse\d|F\d+|Numpad.*|Media.*|Audio.*|Pause|ScrollLock|Insert)$/.test(b.key)&&!KB_PUSH.has(b.action))
+      notes.push(['A key on its own also goes off while you type — anywhere, Chriscord included. Adding Ctrl, Alt or Shift avoids that.',true]);
+    for(const [t,w] of notes){const n=document.createElement('p');n.className='kb-note'+(w?' warn':'');n.textContent=t;row.append(n);}
+    list.append(row);
+  }
+}
+function kbAdd(action='toggle_mute'){
+  const b={id:'kb'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),action,key:'',mods:[]};
+  keybinds.push(b);saveKeybinds();kbStartRecording(b.id);
+}
+// ── Recording a combination ──
+// Hold the modifiers, then press the key: it's recorded on that key going
+// down. A modifier let go on its own (Right Ctrl, say) is recorded as the
+// key itself. Mouse middle/side buttons count; Esc or a left/right click
+// elsewhere cancels.
+function kbStartRecording(id){
+  kbStopRecording();
+  kbRec={id,mods:new Set()};
+  window.go?.main?.App?.PauseKeybinds?.(true)?.catch?.(()=>{});
+  renderKeybinds();
+}
+function kbStopRecording(){
+  if(!kbRec)return;
+  const id=kbRec.id;kbRec=null;
+  window.go?.main?.App?.PauseKeybinds?.(false)?.catch?.(()=>{});
+  // A new row that never got a key goes away again.
+  const b=keybinds.find(x=>x.id===id);
+  if(b&&!b.key){keybinds=keybinds.filter(x=>x!==b);saveKeybinds();}
+  renderKeybinds();
+}
+function kbFinish(key,mods){
+  const b=keybinds.find(x=>x.id===kbRec?.id);
+  if(b){b.key=key;b.mods=KB_MODS.filter(m=>mods.has(m));}
+  kbRec=null;
+  window.go?.main?.App?.PauseKeybinds?.(false)?.catch?.(()=>{});
+  saveKeybinds();renderKeybinds();
+}
+function kbRecordKey(e){
+  if(!kbRec)return false;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(e.type==='keydown'){
+    if(e.repeat||!e.code)return true;
+    if(e.code==='Escape'&&!kbRec.mods.size){kbStopRecording();return true;}
+    const m=KB_MOD_CODES[e.code];
+    if(m){kbRec.mods.add(m);kbRec.lastMod=e.code;return true;}
+    kbFinish(e.code,kbRec.mods);return true;
+  }
+  if(e.type==='keyup'){
+    const m=KB_MOD_CODES[e.code];
+    if(m&&kbRec.lastMod===e.code){const mods=new Set(kbRec.mods);kbFinish(e.code,mods);}
+    else if(m)kbRec.mods.delete(m);
+    return true;
+  }
+  return true;
+}
+function kbRecordMouse(e){
+  if(!kbRec)return;
+  const key={1:'Mouse3',3:'Mouse4',4:'Mouse5'}[e.button];
+  if(key){e.preventDefault();e.stopImmediatePropagation();kbFinish(key,kbRec.mods);return;}
+  if(!e.target.closest?.('.kb-rec'))kbStopRecording(); // clicked away
+}
+// ── Watching keys in this page (where Go can't) ──
+const kbPageDown=new Set(),kbPageActive=new Map();
+function kbPageReset(){
+  for(const [id,on] of kbPageActive){const b=keybinds.find(x=>x.id===id);if(on&&b&&KB_PUSH.has(b.action))window.go?.main?.App?.KeybindEvent?.(b.action,false)?.catch?.(()=>{});}
+  kbPageActive.clear();
+}
+function kbPageCheck(){
+  const held=new Set([...kbPageDown].map(c=>KB_MOD_CODES[c]).filter(Boolean));
+  for(const b of keybinds){
+    if(!b.key||!kbPageWatches(b))continue;
+    let now=kbPageDown.has(b.key);
+    const self=KB_MOD_CODES[b.key];
+    for(const m of KB_MODS){
+      if(m===self)continue;
+      const want=(b.mods||[]).includes(m);
+      if(want&&!held.has(m))now=false;
+      if(!want&&held.has(m)&&!KB_PUSH.has(b.action))now=false;
+    }
+    if(!!kbPageActive.get(b.id)!==now){
+      kbPageActive.set(b.id,now);
+      window.go?.main?.App?.KeybindEvent?.(b.action,now)?.catch?.(()=>{});
+    }
+  }
+}
+function kbPageKey(e){
+  if(kbRecordKey(e))return;
+  if(e.type==='keydown')kbPageDown.add(e.code);else kbPageDown.delete(e.code);
+  kbPageCheck();
+  if(e.type==='keydown'&&!e.repeat)kbBuiltIn(e);
+}
+function kbPageMouse(e){
+  const key={1:'Mouse3',3:'Mouse4',4:'Mouse5'}[e.button];if(!key)return;
+  if(e.type==='mousedown')kbPageDown.add(key);else kbPageDown.delete(key);
+  if(keybinds.some(b=>b.key===key))e.preventDefault(); // a bound side button isn't also back/forward
+  kbPageCheck();
+}
+// Discord's own in-app shortcuts. Skipped when a keybind already uses the
+// same keys (it runs instead).
+function kbBuiltIn(e){
+  if(!(e.ctrlKey&&e.shiftKey)||e.altKey||e.metaKey)return;
+  const run={KeyM:'toggle_mute',KeyD:'toggle_deafen'}[e.code];if(!run)return;
+  if(keybinds.some(b=>b.key&&kbSameCombo(b,{key:e.code,mods:['Ctrl','Shift']})))return;
+  e.preventDefault();kbRun(run);
+}
+// ── What each action does ──
+function kbRun(action){
+  switch(action){
+    case 'toggle_mute':toggleMute();break;
+    case 'toggle_deafen':toggleDeafen();break;
+    case 'toggle_input_mode':{
+      const next=inputMode()==='push_to_talk'?'voice_activity':'push_to_talk';
+      setInputMode(next);toast(next==='push_to_talk'?'Input mode: Push to Talk':'Input mode: Voice Activity');break;}
+    case 'toggle_noise':{
+      const on=audioSettings.noiseSuppression===false;setNoiseSuppression(on);
+      toast(`Noise suppression ${on?'on':'off'}`);break;}
+    case 'toggle_camera':toggleCamera();break;
+    case 'toggle_screen_share':
+      if(scr.on||scr.starting){toggleScreenShare();break;}
+      try{window.runtime.WindowUnminimise();window.runtime.WindowShow();}catch{}
+      openScreenPicker();break;
+    case 'disconnect_voice':
+      if(myVoiceBoard()||voiceRejoin||voiceRejoinInFlight)document.getElementById('voice-leave-btn')?.click();break;
+  }
+}
+// ── Input mode: Voice Activity or Push to Talk (Settings → Voice & Video) ──
+function inputMode(){return localStorage.getItem('inputMode')==='push_to_talk'?'push_to_talk':'voice_activity';}
+function pttDelayMs(){const v=parseInt(localStorage.getItem('pttDelay')??'20',10);return Number.isFinite(v)?Math.max(0,Math.min(2000,v)):20;}
+function pushInputMode(){window.go?.main?.App?.SetInputMode?.(inputMode(),pttDelayMs())?.catch?.(()=>{});}
+function setInputMode(mode){
+  localStorage.setItem('inputMode',mode==='push_to_talk'?'push_to_talk':'voice_activity');
+  pushInputMode();renderInputMode();
+  if(!document.getElementById('settings-modal')?.classList.contains('hidden'))renderKeybinds();
+}
+function renderInputMode(){
+  const mode=inputMode();
+  document.querySelectorAll('input[name="input-mode"]').forEach(r=>{r.checked=r.value===mode;});
+  document.getElementById('ptt-opts')?.classList.toggle('hidden',mode!=='push_to_talk');
+  const d=document.getElementById('ptt-delay');if(d)d.value=pttDelayMs();
+  const dv=document.getElementById('ptt-delay-val');if(dv)dv.textContent=pttDelayMs()+' ms';
+  renderPttHint();
+}
+function renderPttHint(){
+  const h=document.getElementById('ptt-key-hint');if(!h)return;
+  const binds=keybinds.filter(b=>b.action==='push_to_talk'&&b.key);
+  h.innerHTML=binds.length
+    ?`Push to talk: ${binds.map(b=>`<span class="kb-keys">${kbComboHTML(b)}</span>`).join(' or ')} \u2014 change it in <a href="#" id="ptt-goto-kb">Keybinds</a>.`
+    :`No push-to-talk key yet, so nobody will hear you. <a href="#" id="ptt-goto-kb">Set one</a>.`;
+  h.querySelector('#ptt-goto-kb')?.addEventListener('click',ev=>{
+    ev.preventDefault();switchSettingsTab('keybinds');
+    if(!binds.length)kbAdd('push_to_talk');
+  });
+}
+async function initKeybinds(){
+  try{kbSupport=await window.go.main.App.GlobalKeybinds()||kbSupport;}catch{}
+  pushInputMode();saveKeybinds();renderInputMode();
+  document.querySelectorAll('input[name="input-mode"]').forEach(r=>r.addEventListener('change',()=>{if(r.checked)setInputMode(r.value);}));
+  const d=document.getElementById('ptt-delay');
+  d?.addEventListener('input',()=>{localStorage.setItem('pttDelay',String(d.value));document.getElementById('ptt-delay-val').textContent=d.value+' ms';pushInputMode();});
+  document.getElementById('kb-add')?.addEventListener('click',()=>kbAdd());
+  window.addEventListener('keydown',kbPageKey,true);
+  window.addEventListener('keyup',kbPageKey,true);
+  window.addEventListener('mousedown',e=>{kbRecordMouse(e);if(!kbRec)kbPageMouse(e);},true);
+  window.addEventListener('mouseup',e=>{if(kbRec&&e.button>=3)e.preventDefault();kbPageMouse(e);},true);
+  window.addEventListener('blur',()=>{kbPageDown.clear();kbPageReset();}); // keys let go while away aren't seen
+  window.runtime.EventsOn('keybind:fire',kbRun);
+}
+
 // ── SETTINGS ─────────────────────────────────────────────────────
 // Generic tab list + content pane, matching Discord's own settings shape —
 // adding a future tab is just one more .settings-tab + .settings-tab-pane
@@ -5563,6 +5877,7 @@ function openSettings(tab='profile'){
 }
 function closeSettings(){
   document.getElementById('settings-modal').classList.add('hidden');
+  kbStopRecording();
   aboutUsage(false);
   setLevelMeter(false);
   if(bannerCrop.img)closeBannerCropper();
@@ -5592,6 +5907,7 @@ function stopMicTest(){
   window.go.main.App.StopMicTest().catch(()=>{});
 }
 function switchSettingsTab(name){
+  if(name==='keybinds')renderKeybinds();else kbStopRecording();
   if(name==='appearance'){apDraft={...appearance};renderAppearanceEditor();updateOverrideHint();}
   setLevelMeter(name==='voice'&&!document.getElementById('settings-modal').classList.contains('hidden'));
   if(name==='voice'&&!document.getElementById('settings-modal').classList.contains('hidden'))populateCameraSettings();
@@ -11503,7 +11819,9 @@ function onVideoFrame(f,self){
   }
   // While one tile is expanded, the hidden ones aren't decoded (they're
   // picked up from their next keyframe when shown again).
-  if(vsSolo&&key!==(vsSolo===state.username?SELF:vsSolo===scrKey(state.username)?SELF_SCR:vsSolo))return;
+  // (needKey: the frames skipped meanwhile are ones the next frames build
+  // on — fed those, the decoder shows a frozen or smeared picture.)
+  if(vsSolo&&key!==(vsSolo===state.username?SELF:vsSolo===scrKey(state.username)?SELF_SCR:vsSolo)){const r=vRemote.get(key);if(r)r.needKey=true;return;}
   if(f.codec==='jpeg')jpegVideoSeen=true;
   const r=remoteVideo(key);if(!r)return;
   if(f.codec==='jpeg'){showJpegFrame(r,f);return;}
@@ -16090,6 +16408,7 @@ function init(){
       window.go.main.App.ReconnectVoice(others).catch(err=>toast('Couldn\u2019t reconnect voice: '+err,true));
     },voiceRetries===1?300:2000);
   });
+  window.runtime.EventsOn('net:changed',reconnectNow); // VPN on/off, new Wi-Fi (netwatch.go)
   window.runtime.EventsOn('ws:disconnected',()=>{if(state.wsConnected){
     const inCall=rememberVoiceForRejoin(); // before the voice list is cleared
     toast(inCall?'Disconnected from server — you\u2019ll rejoin the call when it\u2019s back.':'Disconnected from server',true);
@@ -16228,6 +16547,7 @@ function init(){
   document.getElementById('dock-stream-stop').addEventListener('click',()=>{if(scr.on||scr.starting){stopScreenShare();playSound('webcam_stop');}});
   syncMuteButtons();updateDock();
   initNoiseSuppressionUI();
+  initKeybinds(); // Settings → Keybinds, push to talk
   document.getElementById('voice-leave-btn').addEventListener('click',async()=>{
     if(voiceRejoinInFlight){voiceRejoinInFlight.cancelled=true;voiceRejoinInFlight=null;updateVoiceConnectedBar();playSound('leave');toast('You won\u2019t be put back in the call.');return;}
     if(voiceRejoin){
