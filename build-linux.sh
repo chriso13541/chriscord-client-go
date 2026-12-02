@@ -67,6 +67,7 @@ ffmpeg_ok() {
   "$t" -hide_banner -encoders 2>/dev/null | grep -q ' libx264 ' || ok=0
   "$t" -hide_banner -encoders 2>/dev/null | grep -q ' mjpeg ' || ok=0   # showing video (videodec.go)
   "$t" -hide_banner -encoders 2>/dev/null | grep -q ' libvpx ' || ok=0  # playing chat videos (localmedia.go)
+  "$t" -hide_banner -protocols 2>/dev/null | grep -qx ' *http' || ok=0  # video thumbnails (mediacheck.go)
   rm -f "$t"
   [ "$ok" = 1 ]
 }

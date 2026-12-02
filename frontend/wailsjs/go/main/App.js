@@ -1013,3 +1013,15 @@ export function OutboxStash(arg1, arg2) {
 export function OutboxUnstash(arg1) {
   return window['go']['main']['App']['OutboxUnstash'](arg1);
 }
+
+export function LinuxMediaSupport() {
+  return window['go']['main']['App']['LinuxMediaSupport']();
+}
+
+export function VideoPoster(arg1) {
+  return window['go']['main']['App']['VideoPoster'](arg1);
+}
+
+export function VideoPosterFile(arg1) {
+  return window['go']['main']['App']['VideoPosterFile'](arg1);
+}

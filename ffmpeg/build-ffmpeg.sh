@@ -178,18 +178,24 @@ if [ "$TARGET" = windows ]; then
     grep -q "$want" "$F" || { echo "couldn't patch $F ($want) — FFmpeg changed?" >&2; exit 1; }
   done
 fi
+# Network: none, except on Linux plain http (no TLS), for reading chat
+# videos from the app's own media server on 127.0.0.1 — video thumbnails
+# (mediacheck.go). FFmpeg is only ever run by the app, with the app's own
+# arguments, so this doesn't let anything else reach the network.
+NET="--disable-network" NET_PROTO=""
+if [ "$TARGET" = linux ]; then NET="--enable-network"; NET_PROTO=",http,tcp"; fi
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" ./configure $FF_TARGET \
   --prefix="$PREFIX" --pkg-config=pkg-config --pkg-config-flags=--static \
   --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib $EXTRA_LIBS" \
   --enable-gpl --enable-libx264 --enable-ffnvcodec --enable-nvenc \
   --enable-cuda --enable-nvdec --enable-cuvid \
   --enable-hwaccel=h264_nvdec,hevc_nvdec,vp9_nvdec,av1_nvdec,mpeg2_nvdec,vc1_nvdec \
-  --disable-everything --disable-autodetect --disable-doc --disable-debug --disable-network \
+  --disable-everything --disable-autodetect --disable-doc --disable-debug $NET \
   --disable-ffplay --disable-ffprobe --enable-small \
   $CAPTURE $VPX \
   $( [ "$TARGET" = windows ] && echo --enable-mediafoundation --enable-d3d11va \
        --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vc1_d3d11va,vc1_d3d11va2 ) \
-  --enable-protocol=file,pipe \
+  --enable-protocol=file,pipe$NET_PROTO \
   --enable-demuxer=matroska,mov,avi,mpegts,mpegps,flv,asf,ogg,wav,mp3,aac,ac3,eac3,dts,m4v,h264,hevc,ivf,obu \
   --enable-muxer=mp4,webm,null,h264,flv \
   --enable-decoder=wrapped_avframe,rawvideo,h264,hevc,av1,mpeg1video,mpeg2video,mpeg4,msmpeg4v3,vc1,wmv3,vp8,vp9,mjpeg,theora,aac,aac_latm,ac3,eac3,dca,truehd,mlp,mp1,mp2,mp3,flac,alac,opus,vorbis,wmav2,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be \

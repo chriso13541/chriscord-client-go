@@ -507,3 +507,9 @@ export function OutboxSave(arg1:main.OutboxEntry):Promise<void>;
 export function OutboxStash(arg1:string,arg2:string):Promise<string>;
 
 export function OutboxUnstash(arg1:string):Promise<void>;
+
+export function LinuxMediaSupport():Promise<main.MediaSupport>;
+
+export function VideoPoster(arg1:string):Promise<string>;
+
+export function VideoPosterFile(arg1:string):Promise<string>;

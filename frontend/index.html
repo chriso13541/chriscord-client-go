@@ -6853,6 +6853,7 @@ function renderAttachQueue(){
 // Until it's ready — or if the format can't be played — the tile keeps
 // its video-file icon.
 async function loadVideoThumb(item){
+  if(IS_LINUX)return; // (made from the file instead, when it's added: queueFiles)
   try{
     const src=await getMediaLink(item.url);
     const v=document.createElement('video');
@@ -6896,6 +6897,11 @@ async function queueFiles(filePaths){
     if(PREVIEWABLE_IMAGE.test(filename)){
       window.go.main.App.ReadImageAsDataURL(path).then(dataUrl=>{item.preview=dataUrl;refreshAttachViews();})
         .catch(err=>console.warn('attachment preview failed:',err));
+    }
+    // Linux: a video's first frame, by the app's FFmpeg (the web view
+    // would need GStreamer to show one).
+    else if(IS_LINUX&&CONVERTIBLE_VIDEO.test(filename)){
+      window.go.main.App.VideoPosterFile(path).then(u=>{if(u&&!item.preview){item.preview=u;refreshAttachViews();}}).catch(()=>{});
     }
     // Videos that get converted first are checked after, at upload.
     if(tooBig[i]&&!willConvert){markTooLarge(item,tooBig[i]);continue;}
@@ -9703,15 +9709,35 @@ function buildMediaPlayer(a,kind){
     let attached=false;const realPlay=media.play.bind(media);
     media.play=function(){
       if(attached)return realPlay();
-      attached=true;media.preload='auto';media.autoplay=true;
-      attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
+      attached=true;
+      linuxMediaSupport().then(sup=>{
+        if(!sup.ok){showUnplayable(wrap,a,kind,linuxMediaReason(sup));return;}
+        media.preload='auto';media.autoplay=true;
+        attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
+      });
       return Promise.resolve();
     };
+    // Nothing loaded means no first frame to show: the app makes one with
+    // its own FFmpeg (mediacheck.go), once it's scrolled into view.
+    if(kind==='video')posterWhenVisible(wrap,media,a);
   }else attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
   if(kind==='video')watchPartialPlayback(wrap,media,a);
   paintPlay();paintVol();
   if(a.spoiler)coverSpoiler(wrap); // before it's on screen (the caller adds it)
   return wrap;
+}
+const posterSeen=new IntersectionObserver(ents=>{
+  for(const e of ents){
+    if(!e.isIntersecting)continue;
+    posterSeen.unobserve(e.target);
+    const {media,url}=e.target._poster||{};
+    window.go.main.App.VideoPoster(url).then(u=>{if(u&&!media.poster&&media.readyState<2)media.poster=u;}).catch(err=>console.warn('video thumbnail:',err));
+  }
+},{rootMargin:'300px 0px'});
+// (The player is watched, not the video: that has no size until it loads.)
+function posterWhenVisible(wrap,media,a){
+  if(!a.url)return;
+  wrap._poster={media,url:a.url};posterSeen.observe(wrap);
 }
 // Keys for the video player that has them — the one in fullscreen, or the
 // one you last clicked: ← / → skip 5 s (Shift: 1 s), J / L skip 10 s,
@@ -9805,14 +9831,16 @@ function wireOpenExternally(btn,a){
     finally{off?.();btn.disabled=false;btn.innerHTML=label;}
   };
 }
-function showUnplayable(wrap,a,kind){
+// why: in place of "its codec isn't supported" (HTML) — e.g. what this
+// computer is missing (linuxMediaReason).
+function showUnplayable(wrap,a,kind,why){
   if(wrap.classList.contains('unplayable'))return;
   wrap.classList.add('unplayable');
   const ext=(a.name||'').split('.').pop().toUpperCase();
   const box=document.createElement('div');box.className='mp-unplayable';
   box.innerHTML=`${icon(kind==='video'?'movie':'music_note','mp-up-ic')}
     <div class="mp-up-text"><b>${kind==='video'?'This video':'This audio'} can\u2019t be played here</b>
-      <span>${ext&&ext.length<6?esc(ext)+' file — ':''}${kind==='video'?'its video or audio codec':'its audio codec'} isn\u2019t supported in the app.</span></div>
+      <span>${why||`${ext&&ext.length<6?esc(ext)+' file — ':''}${kind==='video'?'its video or audio codec':'its audio codec'} isn\u2019t supported in the app.`}</span></div>
     <div class="mp-up-actions"><button class="mp-up-btn primary" data-open>${icon('open_in_new')}Open in ${kind==='video'?'video':'audio'} player</button><button class="mp-up-btn" data-dl>${icon('download')}Download</button></div>`;
   box.querySelector('[data-dl]').onclick=e=>{e.stopPropagation();downloadAttachment(a);};
   wireOpenExternally(box.querySelector('[data-open]'),a);
@@ -9825,11 +9853,28 @@ const IS_LINUX=/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.user
 function getMediaLink(rel,fresh=false){
   return IS_LINUX?window.go.main.App.GetMediaLink(rel):getAttachLink(rel,fresh);
 }
+// Linux: whether this computer's GStreamer (which the web view plays media
+// through) has what it needs (mediacheck.go). Without the basics the web
+// view can't play anything — and complains in the terminal about a missing
+// "autoaudiosink" — so the player says what to install instead of trying.
+let mediaSupportP=null;
+function linuxMediaSupport(){
+  if(!IS_LINUX)return Promise.resolve({ok:true,convert:true});
+  return mediaSupportP||=window.go.main.App.LinuxMediaSupport().catch(()=>({ok:true,convert:true}));
+}
+function linuxMediaReason(sup){
+  const what=(sup.missing||[]).join(', ');
+  return `This computer\u2019s GStreamer (which the app plays video and audio through) is missing some plugins${what?` (${esc(what)})`:''}.`+
+    (sup.install?` Install <b>${esc(sup.install)}</b>, then restart Chriscord.`:'');
+}
 // Linux: a video this computer can't play is converted once by the app
 // (WebM, which every distro plays) and played from that. Elsewhere, or if
 // that fails too: the "can't be played here" box.
 async function playConverted(media,wrap,a,kind){
   if(!IS_LINUX||wrap._converted||!wrap.isConnected){showUnplayable(wrap,a,kind);return;}
+  // The converted copy needs GStreamer's WebM, VP8 and Opus plugins.
+  const sup=await linuxMediaSupport();
+  if(!sup.convert){showUnplayable(wrap,a,kind,linuxMediaReason(sup));return;}
   wrap._converted=true;
   const note=document.createElement('div');note.className='mp-converting';
   note.innerHTML=`${icon('sync')}<span>Converting so it plays here…</span>`;
