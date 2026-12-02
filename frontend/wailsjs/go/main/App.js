@@ -1025,3 +1025,27 @@ export function VideoPoster(arg1) {
 export function VideoPosterFile(arg1) {
   return window['go']['main']['App']['VideoPosterFile'](arg1);
 }
+
+export function PlayerClose(arg1) {
+  return window['go']['main']['App']['PlayerClose'](arg1);
+}
+
+export function PlayerOpen(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PlayerOpen'](arg1, arg2, arg3);
+}
+
+export function PlayerPause(arg1) {
+  return window['go']['main']['App']['PlayerPause'](arg1);
+}
+
+export function PlayerPlay(arg1, arg2) {
+  return window['go']['main']['App']['PlayerPlay'](arg1, arg2);
+}
+
+export function PlayerSeek(arg1, arg2) {
+  return window['go']['main']['App']['PlayerSeek'](arg1, arg2);
+}
+
+export function PlayerVolume(arg1, arg2) {
+  return window['go']['main']['App']['PlayerVolume'](arg1, arg2);
+}

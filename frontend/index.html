@@ -1045,6 +1045,8 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .mp-vol:hover input, .mp-vol:focus-within input { width:64px; opacity:1; margin-left:4px; pointer-events:auto; }
 .mp-video { width:480px; max-width:100%; border-radius:8px; overflow:hidden; background:#000; border:1px solid var(--border); }
 .mp-video video { display:block; width:100%; max-height:360px; aspect-ratio:16/9; object-fit:contain; background:#000; cursor:pointer; }
+/* A video the app plays itself (Linux): its pictures, over the <video>. */
+.mp-video .mp-frame { position:absolute; left:0; top:0; width:100%; height:100%; object-fit:contain; pointer-events:none; }
 .mp-video .mp-big { position:absolute; left:50%; top:50%; transform:translate(-50%,-60%); width:56px; height:56px; border-radius:50%; border:none; background:rgba(0,0,0,.6); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:opacity .15s, background .15s; }
 .mp-video .mp-big:hover { background:var(--accent); }
 .mp-converting { position:absolute; inset:0; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(0,0,0,.7); color:#fff; font-size:.85rem; z-index:3; pointer-events:none; }
@@ -9701,10 +9703,25 @@ function buildMediaPlayer(a,kind){
     media.src=a.url;
     media.addEventListener('error',()=>wrap.remove(),{once:true});
   }else if(IS_LINUX){
-    // Linux: nothing is loaded until it's played. Each <video>/<audio> the
-    // web view loads starts a GStreamer pipeline that opens and decodes
-    // the file — a channel with a dozen videos made a slow computer crawl.
-    // The first play attaches the file and starts it once it's ready.
+    // Linux: played by the app itself (chatplayer.go) — the web view's own
+    // playing depends on which GStreamer plugins the distro installed.
+    // (If the app can't, the web view tries: webViewLinuxMedia.)
+    media.preload='none';
+    appPlayer(media,wrap,a,kind);
+    if(kind==='video')posterWhenVisible(wrap,media,a);
+  }else attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
+  if(kind==='video'&&!IS_LINUX)watchPartialPlayback(wrap,media,a);
+  paintPlay();paintVol();
+  if(a.spoiler)coverSpoiler(wrap); // before it's on screen (the caller adds it)
+  return wrap;
+}
+// Linux, the web view's way (when the app can't play it: an older,
+// unencrypted attachment on an https server, or an FFmpeg built before it
+// could). Nothing is loaded until it's played: each <video>/<audio> the
+// web view loads starts a GStreamer pipeline that opens and decodes the
+// file — a channel with a dozen videos made a slow computer crawl. The
+// first play attaches the file and starts it once it's ready.
+function webViewLinuxMedia(media,wrap,a,kind){
     media.preload='none';
     let attached=false;const realPlay=media.play.bind(media);
     media.play=function(){
@@ -9717,14 +9734,94 @@ function buildMediaPlayer(a,kind){
       });
       return Promise.resolve();
     };
-    // Nothing loaded means no first frame to show: the app makes one with
-    // its own FFmpeg (mediacheck.go), once it's scrolled into view.
-    if(kind==='video')posterWhenVisible(wrap,media,a);
-  }else attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
-  if(kind==='video')watchPartialPlayback(wrap,media,a);
-  paintPlay();paintVol();
-  if(a.spoiler)coverSpoiler(wrap); // before it's on screen (the caller adds it)
-  return wrap;
+}
+
+// ── Chat media played by the app (Linux: chatplayer.go) ──────────
+// The page's player stays as it is — its controls drive the <video> /
+// <audio> as always — but that element is only a stand-in: its playing,
+// pausing, seeking, time and volume are the app's (instance properties
+// over the element's own), and the pictures are drawn on a canvas laid
+// over it, from frames the app sends like call video (kind 4).
+const appPlayers=new Map(); // player id → {frame, time, ended}
+function appPlayer(media,wrap,a,kind){
+  let id=null,opening=null,dur=NaN,cur=0,paused=true,ended=false,vol=media.volume,muted=false,canvas=null,gone=false;
+  const App=window.go.main.App;
+  const fire=t=>media.dispatchEvent(new Event(t));
+  const def=(k,get,set)=>Object.defineProperty(media,k,{configurable:true,get,set});
+  const own=['paused','ended','duration','currentTime','volume','muted','buffered','readyState','play','pause'];
+  const level=()=>muted?0:vol;
+  def('paused',()=>paused);def('ended',()=>ended);def('duration',()=>dur);
+  def('readyState',()=>id?4:0);
+  def('buffered',()=>({length:0,start:()=>0,end:()=>0}));
+  def('currentTime',()=>cur,v=>{
+    cur=Math.max(0,+v||0);if(isFinite(dur))cur=Math.min(cur,dur);ended=false;fire('timeupdate');
+    open().then(ok=>{if(ok)App.PlayerSeek(id,cur).catch(()=>{});});
+  });
+  def('volume',()=>vol,v=>{vol=Math.max(0,Math.min(1,+v||0));fire('volumechange');if(id)App.PlayerVolume(id,level());});
+  def('muted',()=>muted,v=>{muted=!!v;fire('volumechange');if(id)App.PlayerVolume(id,level());});
+  media.play=()=>{
+    if(!paused)return Promise.resolve();
+    paused=false;ended=false;fire('play');
+    open().then(ok=>{
+      if(!ok||paused)return;
+      App.PlayerVolume(id,level());
+      App.PlayerPlay(id,cur).then(()=>fire('playing')).catch(err=>{
+        console.warn('player:',err);paused=true;fire('pause');
+        showUnplayable(wrap,a,kind,`The app couldn\u2019t play it: ${esc(String(err).replace(/^Error: /,''))}`);
+      });
+    });
+    return Promise.resolve();
+  };
+  media.pause=()=>{
+    if(paused)return;
+    paused=true;fire('pause');
+    if(id)App.PlayerPause(id).then(t=>{cur=t;fire('timeupdate');}).catch(()=>{});
+  };
+  // Opened (its length, size, sound) the first time it's played or seeked.
+  function open(){
+    return opening||=App.PlayerOpen(a.url,localStorage.getItem('audioSpeakerLabel')||'',kind).then(info=>{
+      id=info.id;dur=info.duration>0?info.duration:NaN;
+      if(info.hasVideo&&kind==='video'){
+        canvas=document.createElement('canvas');canvas.className='mp-frame';
+        media.after(canvas);
+        if(info.width&&info.height)media.style.aspectRatio=`${info.width}/${info.height}`;
+      }
+      appPlayers.set(id,{
+        frame(data){
+          if(!canvas)return;
+          createImageBitmap(new Blob([data],{type:'image/jpeg'})).then(bmp=>{
+            if(canvas.width!==bmp.width||canvas.height!==bmp.height){canvas.width=bmp.width;canvas.height=bmp.height;}
+            canvas.getContext('2d').drawImage(bmp,0,0);bmp.close();
+          }).catch(()=>{});
+        },
+        time(t){
+          if(!wrap.isConnected){close();return;} // its message is gone: stop
+          if(!paused){cur=t;fire('timeupdate');}
+        },
+        ended(){paused=true;ended=true;if(isFinite(dur))cur=dur;fire('timeupdate');fire('pause');fire('ended');},
+      });
+      fire('loadedmetadata');fire('durationchange');
+      return true;
+    }).catch(err=>{
+      // The app can't (see webViewLinuxMedia): the web view's way instead.
+      console.warn('player: the app can\u2019t play it, trying the web view:',err);
+      const wasPlaying=!paused;
+      for(const k of own)delete media[k];
+      paused=true;
+      webViewLinuxMedia(media,wrap,a,kind);
+      if(wasPlaying)media.play();
+      return false;
+    });
+  }
+  function close(){
+    if(gone)return;gone=true;
+    appPlayers.delete(id);App.PlayerClose(id).catch(()=>{});
+  }
+}
+function initAppPlayers(){
+  if(!IS_LINUX)return;
+  window.runtime.EventsOn('player:time',p=>appPlayers.get(p?.id)?.time(p.t));
+  window.runtime.EventsOn('player:ended',id=>appPlayers.get(id)?.ended());
 }
 const posterSeen=new IntersectionObserver(ents=>{
   for(const e of ents){
@@ -11819,6 +11916,7 @@ async function startMediaFrames(){
         if(kind===0||kind===1)onVideoFrame({user,kind:kind===1?'screen':'camera',codec,key,cap,data});
         else if(kind===2)onSelfPreview({key,data,codec:codec==='jpeg'?'jpeg':'h264'});
         else if(kind===3){if(scr.on&&scr.preview)onVideoFrame({key,data,cap,user:SELF_SCR,codec:codec==='jpeg'?'jpeg':'h264'},true);}
+        else if(kind===4)appPlayers.get(user)?.frame(data.slice()); // a chat video the app plays (chatplayer.go)
       }catch(err){console.warn('video frame:',err);}
     }
   }
@@ -12312,6 +12410,7 @@ function initVideo(){
   document.getElementById('voice-video-btn').addEventListener('click',toggleCamera);
   initScreenShare();
   startMediaFrames(); // everyone's video, and your previews, as raw bytes (media.go)
+  initAppPlayers();
   window.runtime.EventsOn('video:keyframe',()=>{cam.forceKey=true;});
   updateCameraButton();
   initCameraSettings();

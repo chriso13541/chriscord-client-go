@@ -116,7 +116,7 @@ else
   # showing video: on Linux the app decodes H.264 itself and hands the page
   # JPEG pictures (videodec.go), as the web view's own decoding depends on
   # the distro's GStreamer plugins.
-  CAPTURE="--enable-indev=v4l2,xcbgrab --enable-libxcb --enable-libxcb-shm --enable-libxcb-xfixes --enable-libxcb-shape --enable-filter=hwupload --enable-encoder=rawvideo,mjpeg --enable-muxer=rawvideo,mjpeg --enable-demuxer=rawvideo"
+  CAPTURE="--enable-indev=v4l2,xcbgrab --enable-libxcb --enable-libxcb-shm --enable-libxcb-xfixes --enable-libxcb-shape --enable-filter=hwupload --enable-encoder=rawvideo,mjpeg,pcm_s16le --enable-muxer=rawvideo,mjpeg,pcm_s16le --enable-demuxer=rawvideo"
 fi
 
 VPX=""

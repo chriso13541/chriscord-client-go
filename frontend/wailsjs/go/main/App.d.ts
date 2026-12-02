@@ -513,3 +513,15 @@ export function LinuxMediaSupport():Promise<main.MediaSupport>;
 export function VideoPoster(arg1:string):Promise<string>;
 
 export function VideoPosterFile(arg1:string):Promise<string>;
+
+export function PlayerClose(arg1:string):Promise<void>;
+
+export function PlayerOpen(arg1:string,arg2:string,arg3:string):Promise<main.PlayerInfo>;
+
+export function PlayerPause(arg1:string):Promise<number>;
+
+export function PlayerPlay(arg1:string,arg2:number):Promise<void>;
+
+export function PlayerSeek(arg1:string,arg2:number):Promise<void>;
+
+export function PlayerVolume(arg1:string,arg2:number):Promise<void>;

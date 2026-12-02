@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -252,18 +253,22 @@ func (a *App) VideoPosterFile(path string) (string, error) {
 
 // posterFrom: one frame of src, at most 640 wide, as a JPEG. Half a second
 // in (a first frame is often black); a video shorter than that, its first.
-func posterFrom(src string) ([]byte, error) {
+func posterFrom(src string) ([]byte, error) { return posterAt(src, 0.5) }
+
+// posterAt: the same, at `at` seconds (a paused player, seeking).
+func posterAt(src string, at float64) ([]byte, error) {
 	posterSlots <- struct{}{}
 	defer func() { <-posterSlots }()
 	run := func(seek bool) ([]byte, error) {
 		args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
-		if seek {
-			args = append(args, "-ss", "0.5")
+		if seek && at > 0 {
+			args = append(args, "-ss", strconv.FormatFloat(at, 'f', 3, 64))
 		}
 		args = append(args, "-i", src, "-an", "-frames:v", "1",
 			"-vf", "scale='min(640,iw)':-2:flags=bilinear,format=yuvj420p", "-q:v", "5", "-f", "mjpeg", "pipe:1")
 		cmd := ffmpegCmd(args...)
-		var out, errb bytes.Buffer
+		var out bytes.Buffer
+		var errb strings.Builder
 		cmd.Stdout = &out
 		cmd.Stderr = &limitedWriter{w: &errb, n: 2048}
 		if err := cmd.Start(); err != nil {

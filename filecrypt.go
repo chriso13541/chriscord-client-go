@@ -46,6 +46,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -646,7 +647,12 @@ func (a *App) serveE2EEFile(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}
 	if err := decryptChunks(w, body, e.aead, size, first, last, from, to); err != nil {
-		log.Printf("e2ee: %s: %v", e.meta.URL, err) // the response is cut short
+		// The reader hanging up part way (a player read what it needed — a
+		// video's header, a seek — and closed the connection) is normal,
+		// not worth a line in the log each time.
+		if !errors.Is(err, syscall.EPIPE) && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, context.Canceled) {
+			log.Printf("e2ee: %s: %v", e.meta.URL, err) // the response is cut short
+		}
 	}
 }
 
