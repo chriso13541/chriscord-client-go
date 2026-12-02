@@ -129,7 +129,7 @@ func (a *App) PlayerOpen(path, speaker, kind string) (PlayerInfo, error) {
 		}
 		src = link
 	}
-	info, err := probeMedia(src)
+	info, err := probePlayerMedia(src)
 	if err != nil {
 		return PlayerInfo{}, err
 	}
@@ -545,17 +545,17 @@ func (r *playerRun) end() {
 // ── Finding out what it is ──────────────────────────────────────────────
 
 var (
-	reDuration = regexp.MustCompile(`Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)`)
-	reVideo    = regexp.MustCompile(`Stream #\S+.*: Video: .*?, (\d{2,5})x(\d{2,5})`)
-	reAudio    = regexp.MustCompile(`Stream #\S+.*: Audio: `)
+	rePlayerDuration = regexp.MustCompile(`Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)`)
+	rePlayerVideo    = regexp.MustCompile(`Stream #\S+.*: Video: .*?, (\d{2,5})x(\d{2,5})`)
+	rePlayerAudio    = regexp.MustCompile(`Stream #\S+.*: Audio: `)
 )
 
-// probeMedia: FFmpeg describes the input before saying there's no output.
-func probeMedia(src string) (PlayerInfo, error) {
+// probePlayerMedia: FFmpeg describes the input before saying there's no output.
+func probePlayerMedia(src string) (PlayerInfo, error) {
 	out, _ := runFFmpegForPlayer(15*time.Second, "-hide_banner", "-nostdin", "-i", src)
 	s := string(out)
 	var info PlayerInfo
-	if m := reDuration.FindStringSubmatch(s); m != nil {
+	if m := rePlayerDuration.FindStringSubmatch(s); m != nil {
 		h, _ := strconv.Atoi(m[1])
 		mi, _ := strconv.Atoi(m[2])
 		sec, _ := strconv.ParseFloat(m[3], 64)
@@ -565,12 +565,12 @@ func probeMedia(src string) (PlayerInfo, error) {
 		if strings.Contains(line, "(attached pic)") {
 			continue // an album cover, not video
 		}
-		if m := reVideo.FindStringSubmatch(line); m != nil && !info.HasVideo {
+		if m := rePlayerVideo.FindStringSubmatch(line); m != nil && !info.HasVideo {
 			info.HasVideo = true
 			info.Width, _ = strconv.Atoi(m[1])
 			info.Height, _ = strconv.Atoi(m[2])
 		}
-		if reAudio.MatchString(line) {
+		if rePlayerAudio.MatchString(line) {
 			info.HasAudio = true
 		}
 	}
