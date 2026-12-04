@@ -1085,6 +1085,9 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	defer release()
 	base, err := secureBase(ctx, domain)
 	if err != nil { return err }
+	if hp := hostPortOf(base); hp != hostPortOf(domain) {
+		defer allowPinning(hp)() // https on another port than the address implied
+	}
 	if !strings.EqualFold(base, normaliseHTTP(domain)) {
 		log.Printf("tls: %s now takes encrypted connections — using %s", domain, base)
 		a.servers = renameSavedServer(a.servers, domain, base)
@@ -1100,7 +1103,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	for attempt := 0; ; attempt++ {
 		// 1. Get a nonce bound to our public key.
 		nonce, err := requestChallenge(ctx, base, pubHex)
-		if err != nil { return friendlyNetError(err) }
+		if err != nil { return explainHTTPSRequired(domain, friendlyNetError(err)) }
 		if b, err := hex.DecodeString(nonce); err != nil || len(b) < 16 {
 			return fmt.Errorf("server sent a malformed nonce")
 		}

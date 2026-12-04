@@ -323,36 +323,76 @@ func joinMessage(binding, nonceHex, pubHex string) []byte {
 // server now speaks TLS (the saved address is then updated by the caller).
 // Plain HTTP only when asked for with http:// and the server has never been
 // reached over HTTPS.
+//
+// A server takes TLS on the same port it took plain HTTP on (tls.rs), so
+// http://host:7070 becomes https://host:7070 — and http://host (port 80,
+// often a port-forward) is tried as https://host:80 first, then as
+// https://host (443, a proxy in front).
 func secureBase(ctx context.Context, domain string) (string, error) {
 	base := normaliseHTTP(domain)
 	if !strings.HasPrefix(strings.ToLower(base), "http://") {
 		return base, nil
 	}
-	hp := hostPortOf(base)
-	if _, ok := pinnedFor(hp); ok {
-		return "https://" + base[len("http://"):], nil // never back to plain
-	}
-	try := "https://" + base[len("http://"):]
-	req, err := http.NewRequestWithContext(ctx, "GET", try+"/api/info", nil)
-	if err != nil {
+	rest := base[len("http://"):]
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
 		return base, nil
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err == nil {
-		resp.Body.Close()
-		return try, nil
+	tries := []string{"https://" + rest}
+	if u.Port() == "" {
+		tries = []string{"https://" + net.JoinHostPort(u.Hostname(), "80") + strings.TrimPrefix(rest, u.Host), "https://" + rest}
 	}
-	var cu *certUnknownError
-	if errors.As(err, &cu) {
-		return try, nil // speaks TLS; the connect certPins it
+	for _, try := range tries {
+		if _, ok := pinnedFor(hostPortOf(try)); ok {
+			return try, nil // never back to plain
+		}
 	}
-	if isPlainServer(err) {
-		return base, nil // not updated yet: plain, as asked
+	var lastErr error
+	for _, try := range tries {
+		req, err := http.NewRequestWithContext(ctx, "GET", try+"/api/info", nil)
+		if err != nil {
+			continue
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			return try, nil
+		}
+		var cu *certUnknownError
+		if errors.As(err, &cu) {
+			return try, nil // speaks TLS; the connect pins it
+		}
+		if isPlainServer(err) {
+			lastErr = nil // not updated yet, here at least
+			continue
+		}
+		if f := friendlyNetError(err); f != err {
+			return "", f // a changed or mismatched certificate: stop here
+		}
+		lastErr = err
 	}
-	if f := friendlyNetError(err); f != err {
-		return "", f // a changed or mismatched certificate: stop here
+	if lastErr != nil {
+		log.Printf("tls: %s didn't answer over https (%v) — trying plain http, as the address says", domain, lastErr)
+		httpsProbeFailed.Store(hostPortOf(domain), lastErr)
 	}
-	return base, nil
+	return base, nil // plain, as asked
+}
+
+// httpsProbeFailed: why secureBase couldn't reach a server over https, for
+// explaining a plain-HTTP refusal (explainHTTPSRequired).
+var httpsProbeFailed sync.Map
+
+// explainHTTPSRequired turns a server's "use https" refusal of a plain
+// request into what went wrong: it wants https, and https didn't work.
+func explainHTTPSRequired(domain string, err error) error {
+	if err == nil || !strings.Contains(err.Error(), "only takes encrypted connections") {
+		return err
+	}
+	why := "check the address and port"
+	if v, ok := httpsProbeFailed.Load(hostPortOf(domain)); ok {
+		why = fmt.Sprintf("it didn't answer over https: %v", v)
+	}
+	return fmt.Errorf("this server only takes encrypted connections, but %s — %s", domain, why)
 }
 
 // ── Exposed to the frontend ───────────────────────────────────────────────────
