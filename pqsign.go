@@ -210,6 +210,7 @@ var (
 	pqIDs      map[string][]byte // identity key hex → ML-DSA public key
 	pqRosterAt map[string]int    // member list id → from which entry ML-DSA is required
 	pqServers  map[string]bool   // "host:port" of servers that have carried ML-DSA signatures
+	pqClassic  map[string]int    // "host:port|board" → newest generation an X25519-only box may open
 )
 
 type pqIDFile struct {
@@ -218,6 +219,8 @@ type pqIDFile struct {
 	// Servers that have said they carry ML-DSA signatures: one that later
 	// says it doesn't is still held to them (no quiet downgrade).
 	Servers map[string]bool `json:"servers"`
+	// Classical: see classicalAllowed.
+	Classical map[string]int `json:"classical"`
 }
 
 func pqIDPath() string { return filepath.Join(chriscordConfigDir(), "pq_identities.json") }
@@ -226,7 +229,7 @@ func loadPQIDsLocked() {
 	if pqIDs != nil {
 		return
 	}
-	pqIDs, pqRosterAt, pqServers = map[string][]byte{}, map[string]int{}, map[string]bool{}
+	pqIDs, pqRosterAt, pqServers, pqClassic = map[string][]byte{}, map[string]int{}, map[string]bool{}, map[string]int{}
 	var f pqIDFile
 	if data, err := os.ReadFile(pqIDPath()); err == nil && json.Unmarshal(data, &f) == nil {
 		for k, v := range f.Keys {
@@ -240,11 +243,14 @@ func loadPQIDsLocked() {
 		for k, v := range f.Servers {
 			pqServers[k] = v
 		}
+		for k, v := range f.Classical {
+			pqClassic[k] = v
+		}
 	}
 }
 
 func savePQIDsLocked() {
-	f := pqIDFile{Keys: map[string]string{}, Roster: pqRosterAt, Servers: pqServers}
+	f := pqIDFile{Keys: map[string]string{}, Roster: pqRosterAt, Servers: pqServers, Classical: pqClassic}
 	for k, v := range pqIDs {
 		f.Keys[k] = base64.StdEncoding.EncodeToString(v)
 	}
@@ -390,4 +396,29 @@ func notePQRosterFrom(id string, applied int) {
 		pqRosterAt[id] = applied
 		savePQIDsLocked()
 	}
+}
+
+// classicalAllowed says whether an X25519-only channel-key box (from before
+// pqcrypt.go) may still be opened for generation gen of board on domain.
+//
+// No app has sealed one since quantum-safe boxes (pq1) arrived, so a new
+// one can only be forged — by someone who can break X25519, which a
+// quantum computer could, handing this app a channel key of their choosing
+// (to read what it sends, or to slip in messages). So they open only for
+// old history: generations up to the newest this channel had when this app
+// first checked it with this in place (latest then, kept for good). Forging
+// one then needed breaking X25519 already, which nobody could; anything
+// newer must come in a pq1 box.
+func classicalAllowed(domain, board string, latest, gen int) bool {
+	k := hostPortOf(domain) + "|" + board
+	pqIDMu.Lock()
+	defer pqIDMu.Unlock()
+	loadPQIDsLocked()
+	upTo, ok := pqClassic[k]
+	if !ok {
+		upTo = latest
+		pqClassic[k] = upTo
+		savePQIDsLocked()
+	}
+	return gen <= upTo
 }

@@ -29,9 +29,11 @@ package main
 //     This app only ever seals that kind: someone whose app hasn't
 //     published an ML-KEM key gets no new keys until it does (an older box
 //     sealed for them would undo it for everyone — it's the same channel
-//     key). Older X25519-only boxes still open, for old history, but when
-//     the newest generation reached this app in one, sending starts a new
-//     generation first — that one may have been kept to open later.
+//     key). Older X25519-only boxes still open, for old history only — not
+//     for any generation newer than this app knew of when it first checked
+//     the channel (pqsign.go: classicalAllowed) — and when the newest
+//     generation reached this app in one, sending starts a new generation
+//     first — that one may have been kept to open later.
 //
 // Who counts as a member of a channel comes from the server (its roles and
 // channel access). A dishonest server could add someone to that list — the
@@ -610,6 +612,11 @@ func (t *textCrypto) fetch(board string) (*boardKeys, error) {
 					continue
 				}
 			}
+		}
+		// An X25519-only box: only for old history (pqsign.go).
+		if !strings.HasPrefix(b.Box, pqBoxPrefix) && !classicalAllowed(id.domain, board, r.Latest, b.Generation) {
+			log.Printf("e2ee: an X25519-only key for %s (generation %d) is newer than any app makes them — refused", board, b.Generation)
+			continue
 		}
 		key, classical, err := openBox(id, b.Sender.PublicKey, senderEnc, board, b.Generation, b.Box)
 		if err != nil {

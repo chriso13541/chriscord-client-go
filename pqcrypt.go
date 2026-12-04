@@ -47,8 +47,8 @@ const (
 	// below, so a future suite can't be mistaken for this one.
 	pqSuite = "x25519+mlkem768+hkdf-sha256+chacha20poly1305"
 	// pqBoxPrefix marks a hybrid channel-key box (textcrypt.go). A box
-	// without it is the older X25519-only kind, which is still opened (old
-	// history) but never made any more.
+	// without it is the older X25519-only kind, which is still opened for
+	// old history (pqsign.go: classicalAllowed) but never made any more.
 	pqBoxPrefix = "pq1:"
 	// pqVersion is the version of call-key messages (hello, key) that carry
 	// the hybrid exchange. Older ones are ignored.
