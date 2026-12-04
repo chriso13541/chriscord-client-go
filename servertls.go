@@ -388,6 +388,11 @@ func explainHTTPSRequired(domain string, err error) error {
 	if err == nil || !strings.Contains(err.Error(), "only takes encrypted connections") {
 		return err
 	}
+	if strings.HasPrefix(strings.ToLower(normaliseHTTP(domain)), "https://") {
+		// Asked over https, answered as if plain: a proxy in front (Caddy,
+		// nginx, a Cloudflare tunnel) did the TLS and passed plain HTTP on.
+		return fmt.Errorf("%s reached the server through something that passes on plain HTTP (a proxy or tunnel in front of it) — on the server set CHRISCORD_TLS=off and CHRISCORD_PUBLIC_HOSTS to this name", domain)
+	}
 	why := "check the address and port"
 	if v, ok := httpsProbeFailed.Load(hostPortOf(domain)); ok {
 		why = fmt.Sprintf("it didn't answer over https: %v", v)
