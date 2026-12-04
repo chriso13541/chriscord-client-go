@@ -1049,3 +1049,15 @@ export function PlayerSeek(arg1, arg2) {
 export function PlayerVolume(arg1, arg2) {
   return window['go']['main']['App']['PlayerVolume'](arg1, arg2);
 }
+
+export function ExpectServerCertificate(arg1, arg2) {
+  return window['go']['main']['App']['ExpectServerCertificate'](arg1, arg2);
+}
+
+export function ForgetServerCertificate(arg1) {
+  return window['go']['main']['App']['ForgetServerCertificate'](arg1);
+}
+
+export function ServerCertFingerprint() {
+  return window['go']['main']['App']['ServerCertFingerprint']();
+}

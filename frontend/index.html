@@ -2475,9 +2475,10 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
     <h2>Edit Server</h2>
     <div class="error-msg hidden" id="edit-server-error"></div>
     <div class="form-group"><label>Name</label><input id="es-name" type="text" autocomplete="off"><div class="hint" id="es-name-hint">Leave blank to use the server's own name.</div></div>
-    <div class="form-group"><label>Address</label><input id="es-domain" type="text" autocomplete="off"><div class="hint">https:// or http:// is worked out for you if you leave it off.</div></div>
+    <div class="form-group"><label>Address</label><input id="es-domain" type="text" autocomplete="off"><div class="hint">Leave off https:// and it’s added for you. Type http:// only for a server that can’t do encrypted connections.</div></div>
     <div class="form-group"><label>Join Key <span style="font-weight:400;text-transform:none;letter-spacing:0">(leave blank if server is open)</span></label><input id="es-key" type="text" autocomplete="off"></div>
     <div class="modal-actions">
+      <button class="btn btn-ghost" id="es-forget-cert" title="If the server's owner made a new certificate, the app refuses it until you forget the old one">Forget saved certificate</button>
       <button class="btn btn-ghost" id="es-cancel">Cancel</button>
       <button class="btn btn-primary" id="es-save">Save</button>
     </div>
@@ -4268,7 +4269,7 @@ function initReplies(){
 // opening a browser.
 function serverBase(domain=state.domain){
   const d=(domain||'').replace(/\/+$/,'');
-  return /^https?:\/\//i.test(d)?d:'http://'+d;
+  return /^https?:\/\//i.test(d)?d:'https://'+d;
 }
 function messageLink(msg){return `${serverBase()}/channels/${msg.board_id}/${msg.id}`;}
 const UUIDISH='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -4598,8 +4599,9 @@ async function saveEditServer(){
   let domain=document.getElementById('es-domain').value.trim().replace(/\/+$/,'');
   btn.disabled=true;errEl.classList.add('hidden');
   try{
-    // A changed address without http(s):// gets the same https-then-http check as Add.
-    if(domain!==s.domain&&!/^https?:\/\//i.test(domain))domain=await window.go.main.App.ResolveServerAddress(domain);
+    // A changed address gets the same check as Add: https:// unless it says
+    // http:// (and moved to https:// if the server takes it).
+    if(domain!==s.domain&&!/^https:\/\//i.test(domain))domain=await window.go.main.App.ResolveServerAddress(domain);
     state.servers=await window.go.main.App.UpdateServer(s.domain,domain,document.getElementById('es-key').value,document.getElementById('es-name').value);
     if(domain!==s.domain)moveServerIconCache(s.domain,domain);
     closeEditServer();renderServers();
@@ -4613,6 +4615,11 @@ function moveServerIconCache(from,to){
 function initEditServer(){
   document.getElementById('es-cancel').addEventListener('click',closeEditServer);
   document.getElementById('es-save').addEventListener('click',saveEditServer);
+  document.getElementById('es-forget-cert').addEventListener('click',async()=>{
+    if(!editingServer)return;
+    await window.go.main.App.ForgetServerCertificate(editingServer.domain);
+    toast('Saved certificate forgotten \u2014 the next connection saves the one the server shows. Only do this if you know its owner made a new one.');
+  });
   ['es-name','es-domain','es-key'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Enter')saveEditServer();if(e.key==='Escape')closeEditServer();}));
 }
 
@@ -4946,9 +4953,10 @@ function closePingPanel(){
 
 async function doConnect(domain,serverKey,inviteCode=''){
   try{
-    // "myserver.com" → https://myserver.com (or http:// if that's what
-    // answers). A saved entry without a scheme is updated to the working one.
-    if(!/^https?:\/\//i.test(domain)){
+    // "myserver.com" → https://myserver.com; an http:// address → https://
+    // once the server takes encrypted connections (servertls.go). The saved
+    // entry is updated to match.
+    if(!/^https:\/\//i.test(domain)){
       const resolved=await window.go.main.App.ResolveServerAddress(domain);
       const saved=(state.servers||[]).find(s=>s.domain===domain);
       if(saved&&resolved!==domain){
@@ -5105,7 +5113,8 @@ function makeSignedInvite(){
       const minutes=+ov.querySelector('#si-time').value,uses=+ov.querySelector('#si-uses').value;
       const r=await window.go.main.App.CreateInviteFor(minutes);
       const ri=await window.go.main.App.RosterNewInvite(uses,Math.floor(Date.parse(r.expires_at)/1000),[]);
-      invite={domain:state.domain,code:r.code,expires_at:r.expires_at,url:`${serverBase()}/invite/${r.code}#k=${ri.secret}`,waiting:ri.status==='waiting',uses};
+      const fp=await window.go.main.App.ServerCertFingerprint();
+      invite={domain:state.domain,code:r.code,expires_at:r.expires_at,url:`${serverBase()}/invite/${r.code}#k=${ri.secret}${fp?'&c='+fp:''}`,waiting:ri.status==='waiting',uses};
       close();openServerInfo();
     }catch(err){const el=ov.querySelector('#si-err');el.textContent=String(err).replace(/^Error: /,'');el.classList.remove('hidden');b.disabled=false;}
   };
@@ -5127,7 +5136,8 @@ async function makeInvite(){
   if(rosterLastState==='active')return makeSignedInvite();
   try{
     const r=await window.go.main.App.CreateInvite();
-    invite={domain:state.domain,code:r.code,expires_at:r.expires_at,url:`${serverBase()}/invite/${r.code}`};
+    const fp=await window.go.main.App.ServerCertFingerprint();
+    invite={domain:state.domain,code:r.code,expires_at:r.expires_at,url:`${serverBase()}/invite/${r.code}${fp?'#c='+fp:''}`};
     renderServerInfo();
   }catch(err){toast('Couldn\u2019t make an invite: '+err,true);}
 }
@@ -5143,13 +5153,18 @@ function wireInvite(pop){
   }
 }
 // https://<server>/invite/<code> → {base, code}
-// …#k=<secret>: a signed invite's secret for the member list (roster.go) —
-// after a "#", so it never reaches the server.
+// After a "#" (so it never reaches the server), joined by "&":
+//   k=<secret>: a signed invite's secret for the member list (roster.go)
+//   c=<fingerprint>: the server's certificate, checked on the first
+//     connection instead of trusting whatever it shows (servertls.go)
 function parseInviteLink(text){
-  const m=String(text).trim().match(/^(https?:\/\/[^/\s]+)\/invite\/([A-Za-z0-9]{6,32})\/?(?:#k=([A-Za-z0-9_-]{43}))?$/i);
-  return m?{base:m[1],code:m[2],k:m[3]||''}:null;
+  const m=String(text).trim().match(/^(https?:\/\/[^/\s]+)\/invite\/([A-Za-z0-9]{6,32})\/?(?:#((?:k|c)=[A-Za-z0-9_-]{43}(?:&(?:k|c)=[A-Za-z0-9_-]{43})?))?$/i);
+  if(!m)return null;
+  const f=Object.fromEntries((m[3]||'').split('&').filter(Boolean).map(kv=>kv.split('=')).map(([k,v])=>[k.toLowerCase(),v]));
+  return {base:m[1],code:m[2],k:f.k||'',cert:f.c||''};
 }
 async function joinViaInvite(inv){
+  if(inv.cert)await window.go.main.App.ExpectServerCertificate(inv.base,inv.cert);
   await doConnect(inv.base,'',inv.code);
   if(inv.k){
     try{await window.go.main.App.RosterJoin(inv.k);}

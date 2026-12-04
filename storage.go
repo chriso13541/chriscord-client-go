@@ -60,6 +60,18 @@ func upsertServer(servers []SavedServer, s SavedServer) []SavedServer {
 	return append(servers, s)
 }
 
+// renameSavedServer moves a saved server to a new address (http:// to
+// https://), keeping its place and everything else about it.
+func renameSavedServer(servers []SavedServer, from, to string) []SavedServer {
+	for i := range servers {
+		if servers[i].Domain == from {
+			servers[i].Domain = to
+			saveServers(servers)
+		}
+	}
+	return servers
+}
+
 func removeServer(servers []SavedServer, domain string) []SavedServer {
 	out := servers[:0]
 	for _, s := range servers {

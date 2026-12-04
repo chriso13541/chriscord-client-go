@@ -103,10 +103,13 @@ func (a *App) onSecondInstanceLaunch(options.SecondInstanceData) {
 	a.updates.onSecondLaunch()
 }
 
+// normaliseHTTP is a server's base URL. An address without a scheme is
+// https:// — plain http:// only when it says so (servertls.go).
 func normaliseHTTP(domain string) string {
 	d := strings.TrimRight(domain, "/")
-	if !strings.HasPrefix(d, "http://") && !strings.HasPrefix(d, "https://") {
-		return "http://" + d
+	l := strings.ToLower(d)
+	if !strings.HasPrefix(l, "http://") && !strings.HasPrefix(l, "https://") {
+		return "https://" + d
 	}
 	return d
 }
@@ -1076,7 +1079,17 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	defer cancel()
 	dropPooledConnections()
 
-	base := normaliseHTTP(domain)
+	// This connect may pin the server's certificate the first time
+	// (servertls.go), and goes over HTTPS whenever the server can.
+	release := allowPinning(hostPortOf(domain))
+	defer release()
+	base, err := secureBase(ctx, domain)
+	if err != nil { return err }
+	if !strings.EqualFold(base, normaliseHTTP(domain)) {
+		log.Printf("tls: %s now takes encrypted connections — using %s", domain, base)
+		a.servers = renameSavedServer(a.servers, domain, base)
+		domain = base
+	}
 	pubHex := hex.EncodeToString(a.account.PublicKey)
 
 	// A server knows a key by the name it first joined with. After the
@@ -1087,20 +1100,26 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	for attempt := 0; ; attempt++ {
 		// 1. Get a nonce bound to our public key.
 		nonce, err := requestChallenge(ctx, base, pubHex)
+		if err != nil { return friendlyNetError(err) }
+		if b, err := hex.DecodeString(nonce); err != nil || len(b) < 16 {
+			return fmt.Errorf("server sent a malformed nonce")
+		}
+
+		// 2. Sign that this is a sign-in, to this server (the certificate
+		// the challenge just came over), with this nonce — never the
+		// server's bytes on their own (servertls.go).
+		binding, err := joinBinding(base)
 		if err != nil { return err }
+		signature := ed25519.Sign(a.account.PrivateKey, joinMessage(binding, nonce, pubHex))
 
-		// 2. Sign the *raw* nonce bytes (the server hex-decodes before verifying),
-		// not the hex string itself.
-		nonceBytes, err := hex.DecodeString(nonce)
-		if err != nil { return fmt.Errorf("server sent a malformed nonce: %w", err) }
-		signature := ed25519.Sign(a.account.PrivateKey, nonceBytes)
-
-		// 3. Join with the signed nonce.
+		// 3. Join with it.
 		joinBody := map[string]interface{}{
 			"username":   username,
 			"public_key": pubHex,
 			"nonce":      nonce,
 			"signature":  hex.EncodeToString(signature),
+			"sig_v":      2,
+			"binding":    binding,
 		}
 		if serverKey != "" { joinBody["server_key"] = serverKey }
 		if invite != "" { joinBody["invite"] = invite }
@@ -2107,39 +2126,46 @@ func (a *App) InVoiceCall() bool {
 }
 
 // ResolveServerAddress turns what someone typed into a full server address.
-// With http:// or https:// already there it's used as-is (tidied up).
-// Without one, https:// is tried first and http:// second, by asking each
-// for /api/info; whichever answers is used. So "myserver.com" finds an
-// HTTPS server behind a proxy, and "192.168.1.10:7070" still finds a plain
-// HTTP one on the LAN.
+// Without a scheme it's https:// — never quietly plain http:// (anyone on
+// the network could read and change that). An http:// address is moved to
+// https:// when the server takes it (servertls.go: secureBase). A server
+// that only speaks plain HTTP is reached only by typing http:// in front.
 func (a *App) ResolveServerAddress(input string) (string, error) {
-	addr := strings.TrimSpace(input)
-	addr = strings.TrimRight(addr, "/")
+	addr := strings.TrimRight(strings.TrimSpace(input), "/")
 	if addr == "" {
 		return "", fmt.Errorf("enter the server's address")
 	}
 	lower := strings.ToLower(addr)
-	if strings.HasPrefix(lower, "https://") {
+	switch {
+	case strings.HasPrefix(lower, "https://"):
 		return "https://" + addr[len("https://"):], nil
+	case strings.HasPrefix(lower, "http://"):
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		return secureBase(ctx, "http://"+addr[len("http://"):])
 	}
-	if strings.HasPrefix(lower, "http://") {
-		return "http://" + addr[len("http://"):], nil
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+addr+"/api/info", nil)
+	if err != nil {
+		return "", err
 	}
-	client := &http.Client{Timeout: 4 * time.Second}
-	var lastErr error
-	for _, scheme := range []string{"https://", "http://"} {
-		resp, err := client.Get(scheme + addr + "/api/info")
-		if err != nil {
-			lastErr = err
-			continue
-		}
+	resp, err := http.DefaultClient.Do(req)
+	if err == nil {
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			return scheme + addr, nil
+		if resp.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("couldn't reach a chriscord server at %s (HTTP %d)", addr, resp.StatusCode)
 		}
-		lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "https://" + addr, nil
 	}
-	return "", fmt.Errorf("couldn't reach a chriscord server at %s over https or http (%v)", addr, lastErr)
+	var cu *certUnknownError
+	if errors.As(err, &cu) {
+		return "https://" + addr, nil // a self-made certificate: connecting pins it
+	}
+	if f := friendlyNetError(err); f != err {
+		return "", f
+	}
+	return "", fmt.Errorf("couldn't reach a chriscord server at %s (%v)", addr, err)
 }
 
 // UpdateServer edits a saved server in place (same spot in the list):
