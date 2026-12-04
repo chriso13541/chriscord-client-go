@@ -1321,6 +1321,7 @@ export namespace main {
 	    theme?: ServerTheme;
 	    owner: string;
 	    max_upload_mb?: number;
+	    pq_sigs: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ServerInfo(source);
@@ -1336,6 +1337,7 @@ export namespace main {
 	        this.theme = this.convertValues(source["theme"], ServerTheme);
 	        this.owner = source["owner"];
 	        this.max_upload_mb = source["max_upload_mb"];
+	        this.pq_sigs = source["pq_sigs"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

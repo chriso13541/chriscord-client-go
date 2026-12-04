@@ -336,6 +336,10 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 			rc.state, rc.problem = rosterReplaced, "the member list doesn't check out: "+err.Error()
 			return
 		}
+		// Entries past what this app has worked through so far need
+		// ML-DSA signatures from anyone whose ML-DSA key it has pinned
+		// (pqsign.go: pqRosterFrom) — set the first time only.
+		notePQRosterFrom(r.ID, r.Applied)
 		if rc.pin != nil && rc.pin.ID == r.ID && rc.pin.Applied > 0 {
 			// Same list: it has to hold at least what this app already
 			// worked through, the same way. Fewer entries means the server

@@ -1139,7 +1139,9 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	encPresence.Store(joinResp.EncryptedPresence)
 
 	displayName := domain
-	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name }
+	says := false
+	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs }
+	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
 	customName := ""
 	for _, s := range a.servers {
 		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself

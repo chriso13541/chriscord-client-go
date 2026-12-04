@@ -26,9 +26,8 @@ package main
 // Only the Go standard library is used (crypto/mlkem, crypto/hkdf: Go 1.24
 // and later), so nothing depends on a draft wire format.
 //
-// Not covered here: signatures are still Ed25519. Forging one needs a
-// quantum computer at the time — nothing recorded now helps with that — so
-// it's the next step (ML-DSA), not this one.
+// Signatures: Ed25519, with ML-DSA-65 beside it for the keys published
+// here and for call hellos and member-list entries — pqsign.go.
 
 import (
 	"bytes"

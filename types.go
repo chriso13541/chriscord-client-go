@@ -34,6 +34,7 @@ type ServerInfo struct {
 	Theme           *ServerTheme `json:"theme"`       // nil = the server uses the default look
 	Owner           string `json:"owner"`             // crowned member, "" if none
 	MaxUploadMB     *uint64 `json:"max_upload_mb"`    // largest file it takes (0: no limit; nil: an older server that doesn't say)
+	PQSigs          bool   `json:"pq_sigs"`           // it carries ML-DSA signatures (pqsign.go)
 }
 
 type ChallengeResponse struct {

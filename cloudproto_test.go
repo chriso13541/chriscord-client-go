@@ -72,8 +72,13 @@ func TestCloudProtoBindings(t *testing.T) {
 	}
 
 	raw, shown, _ := NewRecoveryKey()
-	if len(shown) != 39 || strings.Count(shown, "-") != 7 {
+	if len(raw) != 32 || len(shown) != 64 || strings.Count(shown, "-") != 12 {
 		t.Fatalf("recovery key looks like %q", shown)
+	}
+	// One made before the change (20 bytes, eight groups) still reads.
+	old := []byte("0123456789abcdefghij")
+	if got, err := ParseRecoveryKey(recoveryEnc.EncodeToString(old)); err != nil || !bytes.Equal(got, old) {
+		t.Fatal("old recovery key didn't parse", err)
 	}
 	if got, err := ParseRecoveryKey(" " + strings.ToLower(strings.ReplaceAll(shown, "-", "  ")) + " "); err != nil || !bytes.Equal(got, raw) {
 		t.Fatal("recovery key didn't parse back", err)

@@ -268,17 +268,27 @@ func VerifyCloudSig(pubHex, sigHex string, msg []byte) bool {
 
 var recoveryEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// NewRecoveryKey makes a recovery key: 20 random bytes, shown as eight
+// Recovery key lengths. New keys are 32 random bytes (256 bits): it opens
+// the account on its own, so it gets the same margin as every other key,
+// against a quantum computer (Grover's search) too. Keys made before are
+// 20 bytes and keep working — they're fed through HKDF, so the length
+// changes nothing else.
+const (
+	recoveryKeyLen    = 32
+	recoveryKeyLenOld = 20
+)
+
+// NewRecoveryKey makes a recovery key: 32 random bytes, shown as thirteen
 // groups of four (A–Z, 2–7).
 func NewRecoveryKey() ([]byte, string, error) {
-	raw := make([]byte, 20)
+	raw := make([]byte, recoveryKeyLen)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
 	}
 	s := recoveryEnc.EncodeToString(raw)
-	groups := make([]string, 0, 8)
+	groups := make([]string, 0, (len(s)+3)/4)
 	for i := 0; i < len(s); i += 4 {
-		groups = append(groups, s[i:i+4])
+		groups = append(groups, s[i:min(i+4, len(s))])
 	}
 	return raw, strings.Join(groups, "-"), nil
 }
@@ -301,8 +311,8 @@ func ParseRecoveryKey(s string) ([]byte, error) {
 		}
 	}
 	raw, err := recoveryEnc.DecodeString(b.String())
-	if err != nil || len(raw) != 20 {
-		return nil, errors.New("that doesn't look like a recovery key (it's 32 letters and numbers, like ABCD-EFGH-…)")
+	if err != nil || (len(raw) != recoveryKeyLen && len(raw) != recoveryKeyLenOld) {
+		return nil, errors.New("that doesn't look like a recovery key (it's 52 letters and numbers, like ABCD-EFGH-… — or 32 for one made before December 2026)")
 	}
 	return raw, nil
 }

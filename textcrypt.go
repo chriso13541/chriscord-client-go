@@ -39,9 +39,15 @@ package main
 // is what closes that; everything here keys on identity keys, not names,
 // so that slots in without changing the stored data.
 //
-// Not covered yet: attachments (files are still uploaded as they are),
-// link previews (the server fetches them, so it sees the link), and search
-// (the server can't search text it can't read).
+// Around the messages themselves (each in its own file):
+//   - attachments are encrypted before upload, with their keys inside the
+//     encrypted message (filecrypt.go);
+//   - link previews are made by the sender's app and travel inside the
+//     encrypted message, so the server never sees the link (linkpreview.go);
+//   - search runs on this computer, over a local encrypted copy of the
+//     history (search.go, history.go).
+// Still visible to the server: who sends when, in which channel, how big
+// messages and files are (files are padded), and who's in which channel.
 
 import (
 	"bytes"
@@ -93,11 +99,21 @@ type textMember struct {
 	// older app or server — no keys can be sealed for them then.
 	PQKey *string `json:"pq_key,omitempty"`
 	PQSig *string `json:"pq_sig,omitempty"`
+	// PQID, PQIDBind, PQIDSig: their ML-DSA-65 key (base64), their identity
+	// key's signature over it (hex), and its own signature over both keys
+	// and the encryption keys (base64) — pqsign.go. nil from older apps.
+	PQID     *string `json:"pq_id,omitempty"`
+	PQIDBind *string `json:"pq_id_bind,omitempty"`
+	PQIDSig  *string `json:"pq_id_sig,omitempty"`
 }
 
 type boardKeys struct {
 	keys      map[int][]byte // generation → key
-	classical map[int]bool   // generations that reached this app only in an X25519-only box
+	// classical: generations that reached this app in a box only classical
+	// crypto vouches for — X25519-only, or (on a server that carries them)
+	// without its sealer's ML-DSA signature. Readable, but sending first
+	// makes a new generation (sealWith).
+	classical map[int]bool
 	latest    int            // the newest generation (0: none yet)
 	rotate    bool           // someone who had the newest one has lost access
 	members   []textMember
@@ -280,6 +296,11 @@ func (t *textCrypto) memberPQKey(m textMember, domain string) ([32]byte, *mlkem.
 	sig, err3 := hex.DecodeString(*m.PQSig)
 	if err1 != nil || err2 != nil || err3 != nil || len(id) != ed25519.PublicKeySize ||
 		len(ek) != mlkem.EncapsulationKeySize768 || !ed25519.Verify(id, encBundleMessage(enc[:], ek), sig) {
+		return enc, nil, false
+	}
+	// The quantum-safe signature over the same keys (pqsign.go): required
+	// once this account's ML-DSA key is pinned.
+	if !pqCheckMember(strings.ToLower(m.PublicKey), m.PQID, m.PQIDBind, m.PQIDSig, enc[:], ek) {
 		return enc, nil, false
 	}
 	k, err := mlkem.NewEncapsulationKey768(ek)
@@ -466,6 +487,7 @@ type keysResp struct {
 	Boxes  []struct {
 		Generation int        `json:"generation"`
 		Box        string     `json:"box"`
+		PQ         string     `json:"pq"` // the sealer's ML-DSA signature (pqsign.go)
 		Sender     textMember `json:"sender"`
 	} `json:"boxes"`
 	Members []textMember `json:"members"`
@@ -536,10 +558,17 @@ func (t *textCrypto) ensurePublished() {
 	sig := ed25519.Sign(id.idPriv, encKeyMessage(id.encPub[:]))
 	ek := id.pqDK.EncapsulationKey().Bytes()
 	pqSig := ed25519.Sign(id.idPriv, encBundleMessage(id.encPub[:], ek))
-	err := t.call("PUT", "/api/e2ee/enc-key", map[string]string{
+	body := map[string]string{
 		"enc_key": hex.EncodeToString(id.encPub[:]), "sig": hex.EncodeToString(sig),
 		"pq_key": hex.EncodeToString(ek), "pq_sig": hex.EncodeToString(pqSig),
-	}, nil)
+	}
+	// And the ML-DSA key vouching for them (pqsign.go).
+	if f, err := pqIdentityFields(id.idPriv, id.encPub[:], ek); err == nil {
+		for k, v := range f {
+			body[k] = v
+		}
+	}
+	err := t.call("PUT", "/api/e2ee/enc-key", body, nil)
 	if err != nil {
 		log.Printf("e2ee: publishing this account's encryption key: %v", err)
 		return
@@ -568,13 +597,27 @@ func (t *textCrypto) fetch(board string) (*boardKeys, error) {
 			log.Printf("e2ee: a key for %s from %s isn't signed properly — ignored", board, b.Sender.PublicKey)
 			continue
 		}
+		// The sealer's ML-DSA signature (pqsign.go): a bad one means
+		// someone else made this box; none (an older app, an older box)
+		// leaves it readable but not to send with.
+		sender := strings.ToLower(b.Sender.PublicKey)
+		t.memberPQKey(b.Sender, id.domain) // pins their ML-DSA key, if they've published one
+		pqOK := false
+		if b.PQ != "" {
+			if pk, pinned := pqIdentityOf(sender); pinned {
+				if pqOK = pqVerify64(pk, boxSigMessage(board, b.Generation, sender, id.idHex, b.Box), b.PQ); !pqOK {
+					log.Printf("e2ee: a key for %s (generation %d) has a bad quantum-safe signature — ignored", board, b.Generation)
+					continue
+				}
+			}
+		}
 		key, classical, err := openBox(id, b.Sender.PublicKey, senderEnc, board, b.Generation, b.Box)
 		if err != nil {
 			log.Printf("e2ee: a key for %s (generation %d) didn't open: %v", board, b.Generation, err)
 			continue
 		}
 		bk.keys[b.Generation] = key
-		if classical {
+		if classical || (!pqOK && sender != id.idHex && serverPQSigs.Load()) {
 			bk.classical[b.Generation] = true
 		}
 	}
@@ -644,14 +687,17 @@ func (t *textCrypto) newGeneration(board string, bk *boardKeys) error {
 			continue
 		}
 		haveSelf = haveSelf || strings.EqualFold(m.PublicKey, id.idHex)
-		boxes = append(boxes, map[string]string{"recipient": strings.ToLower(m.PublicKey), "box": box})
+		rcpt := strings.ToLower(m.PublicKey)
+		boxes = append(boxes, map[string]string{"recipient": rcpt, "box": box,
+			"pq": pqSign64(id.idPriv, boxSigMessage(board, gen, id.idHex, rcpt, box))})
 	}
 	if !haveSelf {
 		box, err := sealBox(id, id.idHex, id.encPub, id.pqDK.EncapsulationKey(), board, gen, key)
 		if err != nil {
 			return err
 		}
-		boxes = append(boxes, map[string]string{"recipient": id.idHex, "box": box})
+		boxes = append(boxes, map[string]string{"recipient": id.idHex, "box": box,
+			"pq": pqSign64(id.idPriv, boxSigMessage(board, gen, id.idHex, id.idHex, box))})
 	}
 	if err := t.call("POST", "/api/boards/"+url.PathEscape(board)+"/keys", map[string]interface{}{
 		"generation": gen, "boxes": boxes,
@@ -997,9 +1043,10 @@ func (t *textCrypto) runPending() {
 		if err != nil {
 			continue
 		}
+		rcpt := strings.ToLower(p.Recipient.PublicKey)
 		boxes = append(boxes, map[string]interface{}{
-			"board_id": p.BoardID, "generation": p.Generation,
-			"recipient": strings.ToLower(p.Recipient.PublicKey), "box": box,
+			"board_id": p.BoardID, "generation": p.Generation, "recipient": rcpt, "box": box,
+			"pq": pqSign64(id.idPriv, boxSigMessage(p.BoardID, p.Generation, id.idHex, rcpt, box)),
 		})
 	}
 	if len(boxes) == 0 {

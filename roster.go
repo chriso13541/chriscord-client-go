@@ -36,9 +36,13 @@ package main
 // Bots and plugins are members of their own kind: channels that are
 // "everyone's" don't include them — only channels they're given by name.
 //
-// Wire format: each entry is {"body": "<JSON text>", "sigs": [{key, sig}]}.
+// Wire format: each entry is {"body": "<JSON text>", "sigs": [{key, sig, pq}]}.
 // The body is kept as the exact text that was signed (no re-encoding), and
-// each signature is Ed25519 over "chriscord-roster-v1\x00" + body.
+// each signature is Ed25519 over "chriscord-roster-v1\x00" + body — and,
+// beside it, ML-DSA-65 over the same (pq, base64; pqsign.go). A signer
+// whose ML-DSA key this app has pinned only counts with both, from the
+// point in the list where that's required (checkedSigners). Signatures
+// aren't part of an entry's hash, so adding pq changes no list's heads.
 
 import (
 	"crypto/ed25519"
@@ -146,6 +150,9 @@ const (
 type RosterSig struct {
 	Key string `json:"key"`
 	Sig string `json:"sig"`
+	// PQ: the signer's ML-DSA-65 signature over the same message (base64;
+	// pqsign.go). Missing from older apps.
+	PQ string `json:"pq,omitempty"`
 }
 
 // RosterEntry is one entry as stored and sent.
@@ -220,7 +227,51 @@ func (e *RosterEntry) sign(priv ed25519.PrivateKey) {
 			return
 		}
 	}
-	e.Sigs = append(e.Sigs, RosterSig{Key: pub, Sig: hex.EncodeToString(ed25519.Sign(priv, rosterMessage(e.Body)))})
+	msg := rosterMessage(e.Body)
+	e.Sigs = append(e.Sigs, RosterSig{Key: pub, Sig: hex.EncodeToString(ed25519.Sign(priv, msg)), PQ: pqSign64(priv, msg)})
+}
+
+// checkedSigners is signers() with the quantum-safe half (pqsign.go): a
+// signer whose ML-DSA key is pinned only counts if their ML-DSA signature
+// holds up too — once they've made one earlier in this list (pqSeen), or
+// from the entry where this app started requiring it (pqRosterFrom).
+// Before either, an Ed25519 signature alone still counts: older entries
+// were made before there was anything else. pq: who signed both ways.
+func (r *Roster) checkedSigners(e RosterEntry, listID string) (signers, pq map[string]bool) {
+	signers, pq = e.signers(), map[string]bool{}
+	if len(e.Sigs) > rosterMaxSigs {
+		return signers, pq
+	}
+	msg := rosterMessage(e.Body)
+	for _, s := range e.Sigs {
+		k := strings.ToLower(s.Key)
+		if !signers[k] || s.PQ == "" {
+			continue
+		}
+		if pk, ok := pqIdentityOf(k); ok && pqVerify64(pk, msg, s.PQ) {
+			pq[k] = true
+		}
+	}
+	from := pqRosterFrom(listID)
+	for k := range signers {
+		need := r.pqSeen[k] || (from >= 0 && r.Applied >= from && pqRequired(k))
+		if need && !pq[k] {
+			delete(signers, k)
+		}
+	}
+	return signers, pq
+}
+
+func (r *Roster) notePQ(pq map[string]bool) {
+	if len(pq) == 0 {
+		return
+	}
+	if r.pqSeen == nil {
+		r.pqSeen = map[string]bool{}
+	}
+	for k := range pq {
+		r.pqSeen[k] = true
+	}
 }
 
 // op reads the entry's body (not checked).
@@ -295,6 +346,9 @@ type Roster struct {
 	Rejected []RosterRejected
 	// Changes: what each applied entry did, for showing (newest last).
 	Changes []RosterChange
+	// pqSeen: signers who've signed an entry here with ML-DSA too
+	// (checkedSigners): from then on, theirs must always carry it.
+	pqSeen map[string]bool
 }
 
 type RosterRejected struct {
@@ -497,7 +551,8 @@ func (r *Roster) start(e RosterEntry) error {
 	if op.V != rosterVersion || op.Op != opStart || op.Roster != "" || len(op.ID) != 32 || !validKeyHex(op.By) {
 		return errors.New("not a start")
 	}
-	if !e.signers()[op.By] {
+	signers, pq := r.checkedSigners(e, op.ID)
+	if !signers[op.By] {
 		return errors.New("not signed by its owner")
 	}
 	if err := validPolicy(derefPolicy(op.Policy)); err != nil {
@@ -540,6 +595,7 @@ func (r *Roster) start(e RosterEntry) error {
 		return errors.New("it needs more approvals than there are approvers")
 	}
 	r.StartedAt = op.At
+	r.notePQ(pq)
 	r.applied(e, op, map[string]bool{op.By: true})
 	return nil
 }
@@ -591,13 +647,14 @@ func (r *Roster) Apply(e RosterEntry) error {
 	if !validKeyHex(op.By) || !validName(op.Name) || len(op.Note) > 500 {
 		return errors.New("malformed")
 	}
-	signers := e.signers()
+	signers, pq := r.checkedSigners(e, r.ID)
 	if !signers[op.By] {
-		return errors.New("not signed by whoever proposed it")
+		return errors.New("not signed by whoever proposed it (with both of their keys)")
 	}
 	if err := r.check(op, signers); err != nil {
 		return err
 	}
+	r.notePQ(pq)
 	r.seen[op.ID] = true
 	r.applied(e, op, signers)
 	return nil
@@ -868,7 +925,7 @@ func (r *Roster) Consider(e RosterEntry) Approval {
 	if err != nil {
 		return Approval{Problem: err.Error()}
 	}
-	signers := e.signers()
+	signers, _ := r.checkedSigners(e, r.ID)
 	a := Approval{Op: op, Approvals: r.approvals(signers), Needed: r.Needed()}
 	trial, err := r.copyAll()
 	if err != nil {
@@ -890,6 +947,10 @@ func (r *Roster) copyAll() (*Roster, error) {
 	c.seen = map[string]bool{}
 	for k := range r.seen {
 		c.seen[k] = true
+	}
+	c.pqSeen = map[string]bool{}
+	for k := range r.pqSeen {
+		c.pqSeen[k] = true
 	}
 	for b, a := range r.access {
 		s := &rosterAccessState{all: a.all, readers: map[string]bool{}}

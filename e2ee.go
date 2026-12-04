@@ -139,6 +139,7 @@ type e2eeMsg struct {
 		Eph   string `json:"eph"`
 		Kem   string `json:"kem"`
 		Sig   string `json:"sig"`
+		PQS   string `json:"pqs"` // ML-DSA signature over the same as Sig (pqsign.go)
 		Reply bool   `json:"reply"`
 		KID   uint32 `json:"kid"`
 		Box   string `json:"box"`
@@ -245,13 +246,19 @@ func (c *callCrypto) resetLocked() {
 
 func (c *callCrypto) helloLocked(priv ed25519.PrivateKey, reply bool) map[string]interface{} {
 	kem := c.kemDK.EncapsulationKey().Bytes()
-	sig := ed25519.Sign(priv, helloMessage(c.board, c.me, c.ephPub[:], kem))
-	return map[string]interface{}{
+	msg := helloMessage(c.board, c.me, c.ephPub[:], kem)
+	h := map[string]interface{}{
 		"t": "hello", "v": pqVersion, "reply": reply,
 		"eph": base64.StdEncoding.EncodeToString(c.ephPub[:]),
 		"kem": base64.StdEncoding.EncodeToString(kem),
-		"sig": base64.StdEncoding.EncodeToString(sig),
+		"sig": base64.StdEncoding.EncodeToString(ed25519.Sign(priv, msg)),
 	}
+	// And with the ML-DSA key (pqsign.go), where the server carries it
+	// (an older one drops call messages this big).
+	if serverPQSigs.Load() {
+		h["pqs"] = pqSign64(priv, msg)
+	}
+	return h
 }
 
 // keyMsgLocked wraps one of this app's sending keys for one peer.
@@ -418,6 +425,14 @@ func (c *callCrypto) onHelloLocked(m *e2eeMsg) ([]outMsg, bool) {
 	var ephArr [32]byte
 	copy(ephArr[:], eph)
 	idHex := strings.ToLower(m.FromKey)
+	// The ML-DSA half (pqsign.go): once their key is pinned, required where
+	// the server carries it, and checked whenever it's there.
+	if pk, pinned := pqIdentityOf(idHex); pinned && (m.Data.PQS != "" || serverPQSigs.Load()) {
+		if !pqVerify64(pk, helloMessage(c.board, m.From, eph, kemB), m.Data.PQS) {
+			log.Printf("e2ee: %s's call key has no valid quantum-safe signature — ignoring it", m.From)
+			return nil, false
+		}
+	}
 
 	p := c.peers[m.From]
 	isNew := p == nil || p.eph != ephArr || !bytes.Equal(p.kem.Bytes(), kemB) || p.identityHex != idHex
