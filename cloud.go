@@ -31,6 +31,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -384,6 +386,7 @@ type cloudAccount struct {
 	VaultVersion   int64  `json:"vault_version"`
 	VaultSize      int64  `json:"vault_size"`
 	VaultUpdatedAt int64  `json:"vault_updated_at"`
+	PQKey          string `json:"pq_key"` // its ML-DSA key; "" until this app adds it (ensureCloudPQ)
 }
 
 type cloudLoginResp struct {
@@ -456,16 +459,66 @@ func cloudCall(server, method, path, token string, body, out interface{}) error 
 	return nil
 }
 
-// cloudSign gets a one-time nonce and signs action+fields with the key.
-func cloudSign(server string, priv ed25519.PrivateKey, action string, fields ...string) (nonce, sig string, err error) {
+// cloudSign gets a one-time nonce and signs action+fields with the key —
+// with both halves of it: Ed25519 (sig) and ML-DSA (pqSig, sent as
+// pq_signature; pqsign.go), which the service requires once the account
+// has registered its ML-DSA key (ensureCloudPQ).
+func cloudSign(server string, priv ed25519.PrivateKey, action string, fields ...string) (nonce, sig, pqSig string, err error) {
 	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
 	var ch struct {
 		Nonce string `json:"nonce"`
 	}
 	if err := cloudCall(server, "POST", "/challenge", "", map[string]string{"public_key": pubHex}, &ch); err != nil {
+		return "", "", "", err
+	}
+	msg := CloudSigMessage(action, ch.Nonce, fields...)
+	return ch.Nonce, hex.EncodeToString(ed25519.Sign(priv, msg)), pqSign64(priv, msg), nil
+}
+
+// cloudPQKey is the account's ML-DSA key (base64) and its Ed25519 key's
+// signature vouching for it (hex), as chriscord.app takes them.
+func cloudPQKey(priv ed25519.PrivateKey) (key, bind string, err error) {
+	sk, err := pqSigKey(priv)
+	if err != nil {
 		return "", "", err
 	}
-	return ch.Nonce, hex.EncodeToString(ed25519.Sign(priv, CloudSigMessage(action, ch.Nonce, fields...))), nil
+	raw := sk.Public().(*mldsa65.PublicKey).Bytes()
+	edPub := priv.Public().(ed25519.PublicKey)
+	return base64.StdEncoding.EncodeToString(raw), hex.EncodeToString(ed25519.Sign(priv, CloudPQBindMessage(edPub, raw))), nil
+}
+
+// ensureCloudPQ registers the account's ML-DSA key with chriscord.app if it
+// hasn't got one yet — an account put online before there was one. It has
+// to happen while Ed25519 still can't be forged, so it's done at every key
+// sign-in until it has; from then on the service wants both signatures on
+// everything the account does.
+func ensureCloudPQ(server, token string, priv ed25519.PrivateKey, acc *cloudAccount) {
+	if acc.PQKey != "" {
+		return
+	}
+	key, bind, err := cloudPQKey(priv)
+	if err != nil {
+		return
+	}
+	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	nonce, sig, pqSig, err := cloudSign(server, priv, "pqkey", pubHex, key)
+	if err != nil {
+		log.Printf("cloud: couldn't add the quantum-safe key: %v", err)
+		return
+	}
+	var out struct {
+		Account cloudAccount `json:"account"`
+	}
+	err = cloudCall(server, "POST", "/account/pq-key", token, map[string]string{
+		"pq_key": key, "pq_bind": bind, "nonce": nonce, "signature": sig, "pq_signature": pqSig,
+	}, &out)
+	if err != nil {
+		// An older service (404), or a hiccup: next sign-in tries again.
+		log.Printf("cloud: couldn't add the quantum-safe key: %v", err)
+		return
+	}
+	acc.PQKey = key
+	log.Printf("cloud: account's quantum-safe key added")
 }
 
 func cloudPrelogin(server, username string) (CloudKDF, error) {
@@ -658,13 +711,13 @@ func (c *cloudClient) session(acct *Account, st *cloudState) (*cloudSession, err
 	}
 	c.mu.Unlock()
 	pubHex := hex.EncodeToString(acct.PublicKey)
-	nonce, sig, err := cloudSign(st.Server, acct.PrivateKey, "login", pubHex)
+	nonce, sig, pqSig, err := cloudSign(st.Server, acct.PrivateKey, "login", pubHex)
 	if err != nil {
 		return nil, err
 	}
 	var resp cloudLoginResp
 	device, deviceName := thisDevice()
-	err = cloudCall(st.Server, "POST", "/login/key", "", map[string]string{"public_key": pubHex, "nonce": nonce, "signature": sig,
+	err = cloudCall(st.Server, "POST", "/login/key", "", map[string]string{"public_key": pubHex, "nonce": nonce, "signature": sig, "pq_signature": pqSig,
 		"device": device, "device_name": deviceName}, &resp)
 	if cloudStatus(err) == http.StatusNotFound {
 		c.mu.Lock()
@@ -679,6 +732,7 @@ func (c *cloudClient) session(acct *Account, st *cloudState) (*cloudSession, err
 	if err != nil {
 		return nil, err
 	}
+	ensureCloudPQ(st.Server, resp.Token, acct.PrivateKey, &resp.Account)
 	s := &cloudSession{slug: acct.Slug, server: st.Server, pubHex: pubHex, token: resp.Token, accountKey: key, account: resp.Account}
 	c.mu.Lock()
 	c.sess, c.gone = s, false
@@ -999,21 +1053,25 @@ func (c *cloudClient) Link(username, email, password string) (string, error) {
 	}
 	authHex := hex.EncodeToString(pw.authKey)
 	fields := []string{username, email, pubHex, pw.kdf.String(), authHex, recAuth, pw.wrappedPassword, recWrapped, idWrapped}
-	nonce, sig, err := cloudSign(server, acct.PrivateKey, "register", fields...)
+	nonce, sig, pqSig, err := cloudSign(server, acct.PrivateKey, "register", fields...)
 	if err != nil {
 		return "", err
 	}
 	claim := hex.EncodeToString(ed25519.Sign(acct.PrivateKey, CloudSigMessage("claim", nonce, pubHex, username)))
+	pqKey, pqBind, err := cloudPQKey(acct.PrivateKey) // its ML-DSA key, from the start
+	if err != nil {
+		return "", err
+	}
 	var resp struct {
 		Token   string       `json:"token"`
 		Account cloudAccount `json:"account"`
 	}
 	device, deviceName := thisDevice()
 	err = cloudCall(server, "POST", "/register", "", map[string]interface{}{
-		"username": username, "email": email, "public_key": pubHex, "nonce": nonce, "signature": sig, "claim_signature": claim,
+		"username": username, "email": email, "public_key": pubHex, "nonce": nonce, "signature": sig, "pq_signature": pqSig, "claim_signature": claim,
 		"kdf": pw.kdf, "auth_key": authHex, "recovery_auth": recAuth,
 		"wrapped_password": pw.wrappedPassword, "wrapped_recovery": recWrapped, "wrapped_identity": idWrapped,
-		"device": device, "device_name": deviceName,
+		"device": device, "device_name": deviceName, "pq_key": pqKey, "pq_bind": pqBind,
 	}, &resp)
 	if err != nil {
 		return "", err
@@ -1294,13 +1352,13 @@ func (c *cloudClient) Recover(username, recoveryKey, newPassword string) (*Accou
 		return nil, "", err
 	}
 	authHex := hex.EncodeToString(pw.authKey)
-	nonce, sig, err := cloudSign(server, priv, "password", pubHex, pw.kdf.String(), authHex, pw.wrappedPassword)
+	nonce, sig, pqSig, err := cloudSign(server, priv, "password", pubHex, pw.kdf.String(), authHex, pw.wrappedPassword)
 	if err != nil {
 		return nil, "", err
 	}
 	if err := cloudCall(server, "POST", "/account/password", resp.Token, map[string]interface{}{
 		"kdf": pw.kdf, "auth_key": authHex, "wrapped_password": pw.wrappedPassword,
-		"recovery_auth": hex.EncodeToString(recAuth), "nonce": nonce, "signature": sig,
+		"recovery_auth": hex.EncodeToString(recAuth), "nonce": nonce, "signature": sig, "pq_signature": pqSig,
 	}, nil); err != nil {
 		return nil, "", err
 	}
@@ -1320,12 +1378,12 @@ func (c *cloudClient) replaceRecovery(server, token string, priv ed25519.Private
 	if err != nil {
 		return "", err
 	}
-	nonce, sig, err := cloudSign(server, priv, "recovery", pubHex, recAuth, recWrapped)
+	nonce, sig, pqSig, err := cloudSign(server, priv, "recovery", pubHex, recAuth, recWrapped)
 	if err != nil {
 		return "", err
 	}
 	err = cloudCall(server, "POST", "/account/recovery", token, map[string]string{
-		"auth_key": authHex, "recovery_auth": recAuth, "wrapped_recovery": recWrapped, "nonce": nonce, "signature": sig,
+		"auth_key": authHex, "recovery_auth": recAuth, "wrapped_recovery": recWrapped, "nonce": nonce, "signature": sig, "pq_signature": pqSig,
 	}, nil)
 	return shown, err
 }
@@ -1373,12 +1431,12 @@ func (c *cloudClient) ChangeUsername(name string) error {
 	if err != nil {
 		return err
 	}
-	nonce, sig, err := cloudSign(st.Server, acct.PrivateKey, "claim", sess.pubHex, name)
+	nonce, sig, pqSig, err := cloudSign(st.Server, acct.PrivateKey, "claim", sess.pubHex, name)
 	if err != nil {
 		return err
 	}
 	var view cloudAccount
-	if err := c.call(acct, st, "POST", "/account/username", map[string]string{"username": name, "nonce": nonce, "signature": sig}, &view); err != nil {
+	if err := c.call(acct, st, "POST", "/account/username", map[string]string{"username": name, "nonce": nonce, "signature": sig, "pq_signature": pqSig}, &view); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -1408,13 +1466,13 @@ func (c *cloudClient) ChangePassword(current, next string) error {
 		return err
 	}
 	authHex := hex.EncodeToString(pw.authKey)
-	nonce, sig, err := cloudSign(st.Server, acct.PrivateKey, "password", sess.pubHex, pw.kdf.String(), authHex, pw.wrappedPassword)
+	nonce, sig, pqSig, err := cloudSign(st.Server, acct.PrivateKey, "password", sess.pubHex, pw.kdf.String(), authHex, pw.wrappedPassword)
 	if err != nil {
 		return err
 	}
 	return c.call(acct, st, "POST", "/account/password", map[string]interface{}{
 		"kdf": pw.kdf, "auth_key": authHex, "wrapped_password": pw.wrappedPassword,
-		"old_auth_key": oldAuth, "nonce": nonce, "signature": sig,
+		"old_auth_key": oldAuth, "nonce": nonce, "signature": sig, "pq_signature": pqSig,
 	}, nil)
 }
 
@@ -1443,11 +1501,11 @@ func (c *cloudClient) ChangeEmail(email string) error {
 	if err != nil {
 		return err
 	}
-	nonce, sig, err := cloudSign(st.Server, acct.PrivateKey, "email", sess.pubHex, email)
+	nonce, sig, pqSig, err := cloudSign(st.Server, acct.PrivateKey, "email", sess.pubHex, email)
 	if err != nil {
 		return err
 	}
-	return c.call(acct, st, "POST", "/account/email", map[string]string{"email": email, "nonce": nonce, "signature": sig}, nil)
+	return c.call(acct, st, "POST", "/account/email", map[string]string{"email": email, "nonce": nonce, "signature": sig, "pq_signature": pqSig}, nil)
 }
 
 func (c *cloudClient) ResendVerification() error {
@@ -1473,11 +1531,11 @@ func (c *cloudClient) Unlink(password string) error {
 	if err != nil {
 		return err
 	}
-	nonce, sig, err := cloudSign(st.Server, acct.PrivateKey, "delete", sess.pubHex)
+	nonce, sig, pqSig, err := cloudSign(st.Server, acct.PrivateKey, "delete", sess.pubHex)
 	if err != nil {
 		return err
 	}
-	if err := c.call(acct, st, "POST", "/account/delete", map[string]string{"auth_key": authHex, "nonce": nonce, "signature": sig}, nil); err != nil {
+	if err := c.call(acct, st, "POST", "/account/delete", map[string]string{"auth_key": authHex, "nonce": nonce, "signature": sig, "pq_signature": pqSig}, nil); err != nil {
 		return err
 	}
 	c.forget(acct.Slug)

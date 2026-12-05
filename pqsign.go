@@ -56,6 +56,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"crypto/mlkem"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
@@ -211,6 +212,7 @@ var (
 	pqRosterAt map[string]int    // member list id → from which entry ML-DSA is required
 	pqServers  map[string]bool   // "host:port" of servers that have carried ML-DSA signatures
 	pqClassic  map[string]int    // "host:port|board" → newest generation an X25519-only box may open
+	pqLanes    map[string]bool   // plugin identity keys seen with an ML-KEM key (lanePQKey)
 )
 
 type pqIDFile struct {
@@ -221,6 +223,8 @@ type pqIDFile struct {
 	Servers map[string]bool `json:"servers"`
 	// Classical: see classicalAllowed.
 	Classical map[string]int `json:"classical"`
+	// Lanes: plugins seen with an ML-KEM key (lanePQKey).
+	Lanes map[string]bool `json:"lanes"`
 }
 
 func pqIDPath() string { return filepath.Join(chriscordConfigDir(), "pq_identities.json") }
@@ -229,7 +233,7 @@ func loadPQIDsLocked() {
 	if pqIDs != nil {
 		return
 	}
-	pqIDs, pqRosterAt, pqServers, pqClassic = map[string][]byte{}, map[string]int{}, map[string]bool{}, map[string]int{}
+	pqIDs, pqRosterAt, pqServers, pqClassic, pqLanes = map[string][]byte{}, map[string]int{}, map[string]bool{}, map[string]int{}, map[string]bool{}
 	var f pqIDFile
 	if data, err := os.ReadFile(pqIDPath()); err == nil && json.Unmarshal(data, &f) == nil {
 		for k, v := range f.Keys {
@@ -246,11 +250,14 @@ func loadPQIDsLocked() {
 		for k, v := range f.Classical {
 			pqClassic[k] = v
 		}
+		for k, v := range f.Lanes {
+			pqLanes[k] = v
+		}
 	}
 }
 
 func savePQIDsLocked() {
-	f := pqIDFile{Keys: map[string]string{}, Roster: pqRosterAt, Servers: pqServers, Classical: pqClassic}
+	f := pqIDFile{Keys: map[string]string{}, Roster: pqRosterAt, Servers: pqServers, Classical: pqClassic, Lanes: pqLanes}
 	for k, v := range pqIDs {
 		f.Keys[k] = base64.StdEncoding.EncodeToString(v)
 	}
@@ -421,4 +428,41 @@ func classicalAllowed(domain, board string, latest, gen int) bool {
 		savePQIDsLocked()
 	}
 	return gen <= upTo
+}
+
+// lanePQKey is a plugin's ML-KEM key for a quantum-safe lane (lane.go),
+// from the plugin list: signed with its X25519 key by the plugin's identity
+// key, as members' are. nil without one (a plugin on an older SDK), unless
+// this app has seen one from it before: then a list without it is someone
+// trying to get lanes down to X25519 alone, and it's refused.
+func lanePQKey(pluginHex string, enc []byte, pqKeyHex, pqSigHex *string) (*mlkem.EncapsulationKey768, error) {
+	pluginHex = strings.ToLower(pluginHex)
+	pqIDMu.Lock()
+	loadPQIDsLocked()
+	seen := pqLanes[pluginHex]
+	pqIDMu.Unlock()
+	if pqKeyHex == nil || pqSigHex == nil {
+		if seen {
+			return nil, errors.New("its quantum-safe key is missing (it had one before) — not opening a lane")
+		}
+		return nil, nil
+	}
+	id, err1 := hex.DecodeString(pluginHex)
+	ek, err2 := hex.DecodeString(*pqKeyHex)
+	sig, err3 := hex.DecodeString(*pqSigHex)
+	if err1 != nil || err2 != nil || err3 != nil || len(id) != ed25519.PublicKeySize ||
+		len(ek) != mlkem.EncapsulationKeySize768 || !ed25519.Verify(id, encBundleMessage(enc, ek), sig) {
+		return nil, errors.New("its quantum-safe key isn't signed by it — not opening a lane")
+	}
+	k, err := mlkem.NewEncapsulationKey768(ek)
+	if err != nil {
+		return nil, errors.New("its quantum-safe key doesn't read")
+	}
+	if !seen {
+		pqIDMu.Lock()
+		pqLanes[pluginHex] = true
+		savePQIDsLocked()
+		pqIDMu.Unlock()
+	}
+	return k, nil
 }

@@ -54,6 +54,8 @@ type lanePlugin struct {
 	PublicKey string  `json:"public_key"`
 	EncKey    *string `json:"enc_key"`
 	EncSig    *string `json:"enc_sig"`
+	PQKey     *string `json:"pq_key"` // its ML-KEM key, for quantum-safe lanes (lanePQKey)
+	PQSig     *string `json:"pq_sig"`
 }
 
 // appLane is one open lane, to one plugin.
@@ -443,7 +445,11 @@ func (lc *laneClient) lane(id string) (*appLane, error) {
 	if !ok {
 		return nil, errors.New("not signed in")
 	}
-	k, eph, hello, err := laneOpenFromApp(p.PublicKey, enc, id2.idPriv, id2.me)
+	ek, err := lanePQKey(p.PublicKey, enc[:], p.PQKey, p.PQSig)
+	if err != nil {
+		return nil, errors.New(p.Name + ": " + err.Error())
+	}
+	k, eph, kem, hello, err := laneOpenFromApp(p.PublicKey, enc, ek, id2.idPriv, id2.me)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +462,11 @@ func (lc *laneClient) lane(id string) (*appLane, error) {
 	lc.lanes[id] = l
 	lc.bySID[k.SID] = l
 	lc.mu.Unlock()
-	if err := lc.a.sendWSChecked(map[string]interface{}{"type": "plugin_lane", "plugin": id, "sid": k.SID, "n": 0, "eph": eph, "data": hello}); err != nil {
+	open := map[string]interface{}{"type": "plugin_lane", "plugin": id, "sid": k.SID, "n": 0, "eph": eph, "data": hello}
+	if kem != "" {
+		open["kem"] = kem
+	}
+	if err := lc.a.sendWSChecked(open); err != nil {
 		lc.mu.Lock()
 		if lc.lanes[id] == l {
 			lc.dropLocked(id)
