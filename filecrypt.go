@@ -76,6 +76,11 @@ type fileMeta struct {
 	// (chriscord-import) — there's no file, just its name, shown as
 	// "not found".
 	Missing bool `json:"x,omitempty"`
+	// The picture or video's width and height as shown (mediashape.go),
+	// so other apps keep its space before downloading it. omitempty: apps
+	// from before just don't see them.
+	W int `json:"w,omitempty"`
+	H int `json:"h,omitempty"`
 }
 
 type fileEntry struct {
@@ -315,7 +320,7 @@ func (t *textCrypto) showAttachments(msgID string, plain []Attachment, state str
 			continue
 		}
 		kept = append(kept, f)
-		out = append(out, Attachment{URL: local, Name: f.Name, Mime: f.Mime, Spoiler: f.Spoiler})
+		out = append(out, Attachment{URL: local, Name: f.Name, Mime: f.Mime, Spoiler: f.Spoiler, Width: f.W, Height: f.H})
 	}
 	if msgID != "" {
 		t.mu.Lock()
@@ -367,7 +372,7 @@ func (t *textCrypto) sealEdit(msgID, text string) (string, error) {
 
 // uploadEncrypted encrypts src while uploading it, and returns the result as
 // the page sees it: the file's local address, real name and type.
-func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader) (*UploadResult, error) {
+func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader, w, h int) (*UploadResult, error) {
 	padLimit, _ := a.uploadLimit() // padding never takes a file over it (0: no limit)
 	key, aead, err := newFileKey()
 	if err != nil {
@@ -473,6 +478,7 @@ func (a *App) uploadEncrypted(domain, token, filename string, src io.Reader) (*U
 	}
 	m := fileMeta{URL: result.URL, Name: filename, Mime: mimeOf(filename), Size: size,
 		Key: base64.StdEncoding.EncodeToString(key)}
+	m.W, m.H = fitShape(w, h)
 	local, err := a.text.remember(m)
 	if err != nil {
 		return nil, err

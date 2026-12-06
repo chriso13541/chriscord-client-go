@@ -1019,6 +1019,8 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .img-grid-1 .grid-img { max-width:min(520px,100%); max-height:350px; }
 .img-grid-2 .grid-img, .img-grid-3 .grid-img, .img-grid-4 .grid-img { max-width:calc(50% - 2px); max-height:220px; }
 .grid-img.loading { background:var(--bg-mid); }
+/* A picture whose shape its sender gave: its own size, waiting (reservePictureSpace). */
+.grid-img.loading-sized { background:var(--bg-mid); height:auto; }
 .img-grid-1 .grid-img.loading { width:320px; max-width:100%; height:200px; }
 .img-grid-2 .grid-img.loading, .img-grid-3 .grid-img.loading, .img-grid-4 .grid-img.loading { width:calc(50% - 2px); height:160px; }
 
@@ -9047,8 +9049,13 @@ function buildMsgEl(msg,grouped){
   if(images.length){
     const grid=document.createElement('div');
     grid.className=`img-grid img-grid-${Math.min(images.length,4)}`;
+    const one=images.length===1;
     images.slice(0,4).forEach(a=>{
       const img=document.createElement('img');img.className='grid-img loading';img.alt=a.name||'image';
+      // Its shape, if the app that sent it said: its space is kept from the
+      // start (so the chat doesn't move as it loads), sized the way the
+      // loaded picture will be. Older pictures get the placeholder box.
+      if(a.width>0&&a.height>0)reservePictureSpace(img,a.width,a.height,one);
       // A spoiler's cover goes on before the image gets its src (below).
       if(a.spoiler)grid.appendChild(spoilerCover(img,'grid-spoiler'));else grid.appendChild(img);
       img.addEventListener('load',()=>sizeLoadedImage(img),{once:true});
@@ -10030,7 +10037,20 @@ function attachMediaSource(el,rel,onUnplayable){
 // without the chat jumping: if you were at the bottom you stay there, and
 // if the image is above what you're reading, the scroll position absorbs
 // the change in height so the text on screen doesn't move.
+// reservePictureSpace sizes a picture that hasn't loaded yet from the
+// shape its sender gave, fitted the way .grid-img fits a loaded one (the
+// max-width/max-height in its CSS). Once it loads, it goes back to sizing
+// itself (sizeLoadedImage), so a wrong shape can't squash it.
+function reservePictureSpace(img,w,h,one){
+  const maxW=one?520:Infinity,maxH=one?350:220;
+  const fitW=Math.max(1,Math.min(w,maxW,maxH*w/h));
+  img.classList.replace('loading','loading-sized');
+  img.style.width=fitW+'px';img.style.aspectRatio=`${w} / ${h}`;
+}
 function sizeLoadedImage(img){
+  if(img.classList.contains('loading-sized')){
+    img.classList.remove('loading-sized');img.style.width='';img.style.aspectRatio='';
+  }
   const c=document.getElementById('messages');
   if(!img.isConnected||!c||!c.contains(img)){img.classList.remove('loading');return;}
   if(jumpAnchor){img.classList.remove('loading');keepAnchor();return;}

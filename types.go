@@ -95,6 +95,11 @@ type Attachment struct {
 	// Missing: set by this app for an imported attachment the export
 	// didn't have (filecrypt.go) — shown as "not found", nothing to load.
 	Missing bool `json:"missing,omitempty"`
+	// Width, Height: a picture or video's shape as shown, when the app
+	// that sent it said (filecrypt.go) — the chat keeps its space with them.
+	// Only ever local to this app: never sent in a plain attachment.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 type ChatMessage struct {

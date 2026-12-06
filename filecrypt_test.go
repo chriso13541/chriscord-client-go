@@ -288,7 +288,7 @@ func TestUploadEncrypted(t *testing.T) {
 	defer srv.Close()
 	a := &App{domain: srv.URL, token: "tok"}
 	a.text = newTextCrypto(a)
-	res, err := a.uploadEncrypted(srv.URL, "tok", "holiday.mp4", bytes.NewReader(plain))
+	res, err := a.uploadEncrypted(srv.URL, "tok", "holiday.mp4", bytes.NewReader(plain), 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
