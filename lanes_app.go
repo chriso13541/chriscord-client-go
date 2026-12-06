@@ -43,6 +43,8 @@ const (
 	// A command sent just before the plugin forgot its lane is sent again on
 	// the new one, if it's this recent.
 	laneResendWithin = 30 * time.Second
+	// At most one new lane per plugin this often after a refusal.
+	laneReopenWithin = 30 * time.Second
 )
 
 // lanePlugin is what the server's plugin list says about one plugin.
@@ -88,6 +90,11 @@ type laneClient struct {
 	// then takes mu).
 	pinned map[string]bool
 	domain string
+	// When each plugin's lane was last opened again after it said it didn't
+	// know one (plugin_lane_gone): only once in laneReopenWithin, so a
+	// plugin that refuses every lane can't set off a loop of new ones (each
+	// counted against the server's limit on plugin commands).
+	reopened map[string]time.Time
 }
 
 func newLaneClient(a *App) *laneClient {
@@ -668,9 +675,26 @@ func (lc *laneClient) incoming(raw []byte) {
 		}
 		boards := lc.panels[l.plugin]
 		lc.dropLocked(l.plugin)
+		if lc.reopened == nil {
+			lc.reopened = map[string]time.Time{}
+		}
+		again := time.Since(lc.reopened[l.plugin]) < laneReopenWithin
+		if !again {
+			lc.reopened[l.plugin] = time.Now()
+		}
+		name := lc.plugins[l.plugin].Name
 		lc.mu.Unlock()
 		for b := range boards {
 			lc.emitPanel(l.plugin, b, nil)
+		}
+		if again {
+			// It refused the new one too: it isn't going to take one from
+			// this account right now. Say so, rather than trying forever.
+			if name == "" {
+				name = "The plugin"
+			}
+			lc.emitReply(l.plugin, "", name+" refused this app's encrypted connection. Its log says why (look for \"a lane from … refused\").", true, "")
+			return
 		}
 		go func() {
 			nl, err := lc.lane(l.plugin)
