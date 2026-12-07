@@ -96,9 +96,9 @@ func init() {
 //	    without the patch ignore it. Set in every graphics-card mode.
 //	WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 the page is still drawn on the
 //	    graphics card, but handed to the window through ordinary shared
-//	    memory instead of DMA-BUF buffers: a copy per frame, but none of
-//	    the buffer sharing that turns the window grey on some NVIDIA
-//	    setups.
+//	    memory instead of DMA-BUF buffers: a copy per frame, but no GBM
+//	    buffers, which NVIDIA's driver refuses to make for WebKit (blank
+//	    window). Always on with NVIDIA's driver.
 //	WEBKIT_DISABLE_DMABUF_RENDERER=1   before 2.44, WebKit's older drawing
 //	    path; from 2.44 on (which removed that path) it switches the
 //	    graphics card off entirely, like the patch above.
@@ -129,19 +129,14 @@ func setupRenderer() {
 	switch mode {
 	case "gpu":
 		gpu()
-		wayland := os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("GDK_BACKEND") != "x11"
-		switch {
-		case nvidia && wayland:
-			// NVIDIA's explicit sync on Wayland crashes WebKit's DMA-BUF
-			// buffers (Wayland "Error 71"); turning it off costs nothing.
-			set["__NV_DISABLE_EXPLICIT_SYNC"] = "1"
-		case nvidia:
-			// On X11, GTK 3 doesn't share its GL display with WebKit, so
-			// WebKit asks GBM for a CPU-readable (linear) buffer, and
-			// NVIDIA's GBM refuses ("Failed to create GBM buffer: Invalid
-			// argument"): a blank window, Settings out of reach. The
-			// window would read those buffers with the CPU anyway, so
-			// the copy through memory costs nothing extra here.
+		if nvidia {
+			// NVIDIA's GBM refuses the buffers WebKit asks for ("Failed to
+			// create GBM buffer of size …: Invalid argument", WebKitGTK
+			// 2.54, driver 620, X11 and Wayland alike): the window would
+			// stay blank, with Settings out of reach. So here "Graphics
+			// card" copies through memory too — the page is still drawn on
+			// the graphics card. WEBKIT_DMABUF_RENDERER_FORCE_SHM=0 set by
+			// hand tries the buffers anyway, for a driver that has fixed it.
 			set["WEBKIT_DMABUF_RENDERER_FORCE_SHM"] = "1"
 		}
 	case "gpu-copy":
@@ -217,7 +212,6 @@ var rendererVars = []string{
 	"WEBKIT_SKIA_ENABLE_CPU_RENDERING",
 	"WEBKIT_FORCE_DMABUF_RENDERER",
 	"WEBKIT_DMABUF_RENDERER_FORCE_SHM",
-	"__NV_DISABLE_EXPLICIT_SYNC",
 }
 
 // gpuVendors: the PCI vendor ids of the graphics cards the kernel drives

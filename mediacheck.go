@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -40,6 +41,12 @@ type MediaSupport struct {
 	Convert bool     `json:"convert"` // and plays the app's converted copies (WebM: VP8 + Opus)
 	Missing []string `json:"missing"` // GStreamer plugins not found, by name
 	Install string   `json:"install"` // what to install, for this distro
+	// H264: the web view can decode H.264 video and AAC sound — what
+	// almost every video sent from Windows (and phones) is. Without it
+	// those are converted before they play (localmedia.go); H264Install
+	// says what to install so they play straight away.
+	H264        bool   `json:"h264"`
+	H264Install string `json:"h264Install"`
 }
 
 var mediaSupport struct {
@@ -121,7 +128,28 @@ func checkGStreamer() MediaSupport {
 	if len(missing) > 0 {
 		s.Install = gstInstallHint(missing)
 	}
+	s.H264 = gstDecodesH264(have)
+	if !s.H264 {
+		s.H264Install = gstInstallHint([]string{"libav"})
+	}
 	return s
+}
+
+// gstDecodesH264: whether GStreamer can decode H.264 and AAC, the way the
+// web view would. OpenH264 doesn't count: it's ranked out for the web view
+// (webview_linux.go), since it locks the window up.
+//
+// gst-inspect-1.0 asks GStreamer itself, which also catches gst-libav
+// built on an FFmpeg without H.264 (Fedora's ffmpeg-free: the plugin is
+// there, avdec_h264 isn't). Without the tool, the plugin file has to do.
+func gstDecodesH264(have func(string) bool) bool {
+	if p, err := exec.LookPath("gst-inspect-1.0"); err == nil {
+		exists := func(el string) bool { return exec.Command(p, "--exists", el).Run() == nil }
+		video := exists("avdec_h264") || exists("nvh264dec") || exists("vah264dec")
+		sound := exists("avdec_aac") || exists("fdkaacdec") || exists("faad")
+		return video && sound
+	}
+	return have("libav")
 }
 
 // gstInstallHint: the packages with those plugins, for this distro.
@@ -152,6 +180,9 @@ func gstInstallHint(missing []string) string {
 		"vpx":        {"media-plugins/gst-plugins-vpx", "gstreamer1.0-plugins-good", "gstreamer1-plugins-good", "gst-plugins-good"},
 		"opus":       {"media-plugins/gst-plugins-opus", "gstreamer1.0-plugins-base", "gstreamer1-plugins-base", "gst-plugins-base"},
 		"pulseaudio": {"media-plugins/gst-plugins-pulse (or media-video/pipewire with USE=gstreamer)", "gstreamer1.0-pulseaudio", "gstreamer1-plugins-good", "gst-plugin-pipewire"},
+		// Fedora's own FFmpeg (ffmpeg-free) has no H.264: its gst-libav
+		// needs RPM Fusion's full FFmpeg underneath.
+		"libav": {"media-plugins/gst-plugins-libav", "gstreamer1.0-libav", "gstreamer1-plugin-libav with RPM Fusion's FFmpeg (sudo dnf swap ffmpeg-free ffmpeg --allowerasing)", "gst-libav"},
 	}
 	var list []string
 	seen := map[string]bool{}

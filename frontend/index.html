@@ -2958,7 +2958,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <p class="settings-hint" id="pf-render-hint"></p>
         <p class="settings-hint" id="pf-render-modes">If the app is slow or stutters (especially opening a server), try another one; the best one depends on your graphics card and its driver.
           <b>Graphics card</b> is the fastest where it works. <b>Page painted by the CPU</b> helps with older graphics chips that are slow at drawing pages.
-          <b>Copied through memory</b> is for drivers where the window turns grey (it's what Automatic picks for NVIDIA's own driver).
+          <b>Copied through memory</b> is for drivers where the window turns grey or blank. With NVIDIA's own driver, Automatic and Graphics card both draw this way.
           <span id="pf-render-legacy-hint"><b>Older way</b> is WebKit's drawing from before version 2.44. </span><b>CPU only</b> works everywhere but is the slowest.</p>
         <p class="settings-hint pf-gpu-problem hidden" id="pf-render-restart-note">Applies when Chriscord next starts.</p>
         <button class="settings-secondary-btn hidden" type="button" id="pf-render-restart" style="margin-top:4px">Restart now</button>
@@ -10003,6 +10003,12 @@ async function playConverted(media,wrap,a,kind){
   wrap._converted=true;
   const note=document.createElement('div');note.className='mp-converting';
   note.innerHTML=`${icon('sync')}<span>Converting so it plays here…</span>`;
+  // Usually an H.264 video (what Windows and phones send) on a computer
+  // without GStreamer's H.264 decoder: say what makes them play straight away.
+  if(!sup.h264&&sup.h264Install){
+    note.style.flexDirection='column';note.style.textAlign='center';note.style.padding='0 16px';
+    note.insertAdjacentHTML('beforeend',`<small style="opacity:.8">To play videos without converting, install <b>${esc(sup.h264Install)}</b>, then restart Chriscord.</small>`);
+  }
   wrap.appendChild(note);
   try{
     const url=await window.go.main.App.PlayableMedia(a.url,kind);
