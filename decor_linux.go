@@ -21,8 +21,9 @@ package main
 /*
 #cgo pkg-config: gtk+-3.0
 #cgo LDFLAGS: -ldl
-#include <gtk/gtk.h>
+#define _GNU_SOURCE // RTLD_DEFAULT (older glibc only has it with this)
 #include <dlfcn.h>
+#include <gtk/gtk.h>
 
 typedef void (*cc_announce_fn)(GdkWindow *);
 
