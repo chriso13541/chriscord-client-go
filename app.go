@@ -1970,7 +1970,8 @@ func (a *App) UploadFileWithProgress(filePath, jobID string) (*UploadResult, err
 
 	// Encrypted end to end while it uploads (filecrypt.go): the server only
 	// ever gets a nameless encrypted blob.
-	return a.uploadEncrypted(domain, token, filepath.Base(filePath), f)
+	w, h := uploadShape(filePath)
+	return a.uploadEncrypted(domain, token, filepath.Base(filePath), f, w, h)
 }
 
 // progressReader counts bytes as the upload reads the file and reports the
