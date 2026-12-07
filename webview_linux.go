@@ -129,10 +129,20 @@ func setupRenderer() {
 	switch mode {
 	case "gpu":
 		gpu()
-		if nvidia && os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("GDK_BACKEND") != "x11" {
+		wayland := os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("GDK_BACKEND") != "x11"
+		switch {
+		case nvidia && wayland:
 			// NVIDIA's explicit sync on Wayland crashes WebKit's DMA-BUF
 			// buffers (Wayland "Error 71"); turning it off costs nothing.
 			set["__NV_DISABLE_EXPLICIT_SYNC"] = "1"
+		case nvidia:
+			// On X11, GTK 3 doesn't share its GL display with WebKit, so
+			// WebKit asks GBM for a CPU-readable (linear) buffer, and
+			// NVIDIA's GBM refuses ("Failed to create GBM buffer: Invalid
+			// argument"): a blank window, Settings out of reach. The
+			// window would read those buffers with the CPU anyway, so
+			// the copy through memory costs nothing extra here.
+			set["WEBKIT_DMABUF_RENDERER_FORCE_SHM"] = "1"
 		}
 	case "gpu-copy":
 		gpu()
