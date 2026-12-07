@@ -87,6 +87,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.startUpdateWatcher()
 	go a.placeWindowAtStart()
+	keepFrameless() // KDE on Wayland: no second title bar (decor_linux.go)
 	a.startGameWatcher()
 	a.startNetWatcher() // VPN on/off, Wi-Fi switches: reconnect in seconds (netwatch.go)
 	startOpenedSweeper() // decrypted copies opened in other apps (openfile.go)
@@ -1969,8 +1970,7 @@ func (a *App) UploadFileWithProgress(filePath, jobID string) (*UploadResult, err
 
 	// Encrypted end to end while it uploads (filecrypt.go): the server only
 	// ever gets a nameless encrypted blob.
-	w, h := uploadShape(filePath)
-	return a.uploadEncrypted(domain, token, filepath.Base(filePath), f, w, h)
+	return a.uploadEncrypted(domain, token, filepath.Base(filePath), f)
 }
 
 // progressReader counts bytes as the upload reads the file and reports the
