@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
@@ -14,13 +15,16 @@ import (
 
 // The window on Linux: a GTK window holding a WebKitGTK web view.
 //
-// Rendering. WebKitGTK's DMA-BUF renderer (2.42 and later) is its fast,
-// graphics-card path — without it a weak computer draws everything on the
-// CPU and the app crawls (an AMD A4 laptop: 100% CPU, smooth with it on).
-// But on some systems it loses the page (the window turns plain grey):
-// NVIDIA's own driver drawing the window, and virtual machines' graphics.
-// Settings > Performance chooses (renderer.go); in "auto" it's on except
-// there (dmabufRendererRisky). WEBKIT_* variables set by hand win.
+// Rendering. WebKitGTK's DMA-BUF renderer (2.42 and later; the only
+// graphics-card path from 2.44) is its fast path — without it a weak
+// computer draws everything on the CPU and the app crawls (an AMD A4
+// laptop: 100% CPU, smooth with it on). But on some systems its buffer
+// sharing loses the page (the window turns plain grey): NVIDIA's own
+// driver drawing the window, and virtual machines' graphics. And several
+// distributions' WebKitGTK switch the graphics card off altogether for
+// NVIDIA. Settings > Performance chooses (renderer.go); "auto" uses the
+// graphics card everywhere but a virtual machine, copying through memory
+// where NVIDIA draws the window (setupRenderer). Variables set by hand win.
 //
 // Looks. Chriscord keeps its own look rather than the desktop's:
 //   - The title bar is the app's own (#titlebar in index.html), as on
@@ -81,32 +85,85 @@ func init() {
 
 // setupRenderer sets WebKitGTK's drawing variables from the mode chosen in
 // Settings (renderer.go), before the web view starts.
+//
+// The variables (WebKitGTK 2.44 and later):
+//
+//	WEBKIT_FORCE_DMABUF_RENDERER=1     Debian, Ubuntu, openSUSE and Gentoo
+//	    patch WebKitGTK (disable-nvidia-dmabuf.patch) to switch the
+//	    graphics card off entirely — hardware acceleration policy "never",
+//	    the page painted by the CPU into shared memory — whenever the GL
+//	    vendor is NVIDIA. This is that patch's way out; WebKit builds
+//	    without the patch ignore it. Set in every graphics-card mode.
+//	WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 the page is still drawn on the
+//	    graphics card, but handed to the window through ordinary shared
+//	    memory instead of DMA-BUF buffers: a copy per frame, but none of
+//	    the buffer sharing that turns the window grey on some NVIDIA
+//	    setups.
+//	WEBKIT_DISABLE_DMABUF_RENDERER=1   before 2.44, WebKit's older drawing
+//	    path; from 2.44 on (which removed that path) it switches the
+//	    graphics card off entirely, like the patch above.
+//	WEBKIT_DISABLE_COMPOSITING_MODE=1  no compositing at all.
+//	WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 Skia paints on the CPU; the graphics
+//	    card still puts the layers together.
 func setupRenderer() {
 	mode := savedRendererMode()
+	legacyOK := webkitHasLegacyRenderer()
+	if mode == "legacy" && !legacyOK {
+		// "Older way" no longer exists (2.44+): what it was for — a working
+		// window on drivers where DMA-BUF turns it grey — is gpu-copy now.
+		mode = "gpu-copy"
+	}
 	rendererState.Running = mode
 	rendererState.GPUs = describeGPUs()
+	if major, minor := webkitVersion(); major > 0 {
+		rendererState.WebKit = strconv.Itoa(major) + "." + strconv.Itoa(minor)
+	}
+	rendererState.LegacyAvailable = legacyOK
+	nvidia := nvidiaDrawsWindow() != ""
+
 	set := map[string]string{} // variable → value
+	gpu := func() {
+		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "0"
+		set["WEBKIT_FORCE_DMABUF_RENDERER"] = "1"
+	}
 	switch mode {
 	case "gpu":
-		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "0"
+		gpu()
+		if nvidia && os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("GDK_BACKEND") != "x11" {
+			// NVIDIA's explicit sync on Wayland crashes WebKit's DMA-BUF
+			// buffers (Wayland "Error 71"); turning it off costs nothing.
+			set["__NV_DISABLE_EXPLICIT_SYNC"] = "1"
+		}
+	case "gpu-copy":
+		gpu()
+		set["WEBKIT_DMABUF_RENDERER_FORCE_SHM"] = "1"
 	case "gpu-cpu":
-		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "0"
+		gpu()
 		set["WEBKIT_SKIA_ENABLE_CPU_RENDERING"] = "1"
-	case "legacy":
+	case "legacy": // only reached before WebKitGTK 2.44
 		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
 	case "cpu":
 		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
 		set["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
 	default: // auto
-		if why := dmabufRendererRisky(); why != "" {
+		switch why := nvidiaDrawsWindow(); {
+		case why != "" && legacyOK:
 			set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
-			rendererState.Reason = why
-		} else {
+			rendererState.Reason = why + ": WebKit's older way"
+		case why != "":
+			gpu()
+			set["WEBKIT_DMABUF_RENDERER_FORCE_SHM"] = "1"
+			rendererState.Reason = why + ": the graphics card, copied through memory"
+		case inVirtualMachine():
+			set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+			rendererState.Reason = "a virtual machine"
+		default:
+			gpu()
 			rendererState.Reason = "nothing known to have trouble with it"
 		}
 	}
 	var byHand []string
-	for _, k := range []string{"WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_SKIA_ENABLE_CPU_RENDERING"} {
+	for _, k := range rendererVars {
 		if v, ok := os.LookupEnv(k); ok {
 			byHand = append(byHand, k+"="+v)
 		} else if v, ok := set[k]; ok {
@@ -119,10 +176,16 @@ func setupRenderer() {
 	switch {
 	case on("WEBKIT_DISABLE_COMPOSITING_MODE"):
 		rendererState.Active = "without the graphics card (CPU only)"
-	case on("WEBKIT_DISABLE_DMABUF_RENDERER"):
+	case on("WEBKIT_DISABLE_DMABUF_RENDERER") && legacyOK:
 		rendererState.Active = "with the graphics card, WebKit's older way (no DMA-BUF)"
+	case on("WEBKIT_DISABLE_DMABUF_RENDERER"):
+		rendererState.Active = "without the graphics card (CPU only: WEBKIT_DISABLE_DMABUF_RENDERER switches it off in WebKitGTK 2.44 and later)"
+	case nvidia && !on("WEBKIT_FORCE_DMABUF_RENDERER"):
+		rendererState.Active = "probably without the graphics card (many distributions' WebKitGTK switches it off for NVIDIA unless WEBKIT_FORCE_DMABUF_RENDERER=1)"
 	case on("WEBKIT_SKIA_ENABLE_CPU_RENDERING"):
 		rendererState.Active = "with the graphics card (DMA-BUF), the page painted by the CPU"
+	case on("WEBKIT_DMABUF_RENDERER_FORCE_SHM"):
+		rendererState.Active = "with the graphics card, copied to the window through memory"
 	default:
 		rendererState.Active = "with the graphics card (DMA-BUF)"
 	}
@@ -133,7 +196,18 @@ func setupRenderer() {
 	if len(byHand) > 0 {
 		msg += "; set by hand: " + rendererState.EnvSet
 	}
-	log.Printf("%s. Graphics: %s. Settings > Performance changes it.", msg, rendererState.GPUs)
+	log.Printf("%s. WebKitGTK %s. Graphics: %s. Settings > Performance changes it.", msg, rendererState.WebKit, rendererState.GPUs)
+}
+
+// rendererVars: the variables setupRenderer may set. One already in the
+// environment when Chriscord starts was set by hand, and wins.
+var rendererVars = []string{
+	"WEBKIT_DISABLE_DMABUF_RENDERER",
+	"WEBKIT_DISABLE_COMPOSITING_MODE",
+	"WEBKIT_SKIA_ENABLE_CPU_RENDERING",
+	"WEBKIT_FORCE_DMABUF_RENDERER",
+	"WEBKIT_DMABUF_RENDERER_FORCE_SHM",
+	"__NV_DISABLE_EXPLICIT_SYNC",
 }
 
 // gpuVendors: the PCI vendor ids of the graphics cards the kernel drives
@@ -173,40 +247,46 @@ func describeGPUs() string {
 	return strings.Join(parts, ", ")
 }
 
-// dmabufRendererRisky: why WebKitGTK's DMA-BUF renderer shouldn't be used
-// here ("" if it's fine): NVIDIA's own driver drawing the window, or a
-// virtual machine.
+// nvidiaDrawsWindow: why NVIDIA's own driver draws this window ("" if it
+// doesn't). That's where WebKit's DMA-BUF buffers have turned the window
+// grey, and where patched WebKit builds switch the graphics card off.
 //
 // A laptop with both Intel (or AMD) graphics and an NVIDIA card (Optimus,
 // like a ThinkPad W540) draws the desktop — and so this window — on the
 // Intel chip unless told otherwise; the NVIDIA card only runs programs
-// sent to it. There the DMA-BUF renderer is fine (and without it the
-// window is drawn slowly), so NVIDIA's driver only counts when there's no
-// other graphics, or when this app was sent to the NVIDIA card.
-func dmabufRendererRisky() string {
-	if _, err := os.Stat("/proc/driver/nvidia/version"); err == nil {
-		other := false
-		for _, v := range gpuVendors() {
-			other = other || v == "0x8086" || v == "0x1002"
-		}
-		offload := os.Getenv("__NV_PRIME_RENDER_OFFLOAD") == "1" || strings.EqualFold(os.Getenv("__GLX_VENDOR_LIBRARY_NAME"), "nvidia")
-		switch {
-		case !other:
-			return "NVIDIA's driver"
-		case offload:
-			return "NVIDIA's driver, and this app was started on the NVIDIA card"
-		}
+// sent to it. So NVIDIA's driver only counts when there's no other
+// graphics, or when this app was sent to the NVIDIA card.
+func nvidiaDrawsWindow() string {
+	if _, err := os.Stat("/proc/driver/nvidia/version"); err != nil {
+		return ""
 	}
+	other := false
+	for _, v := range gpuVendors() {
+		other = other || v == "0x8086" || v == "0x1002"
+	}
+	offload := os.Getenv("__NV_PRIME_RENDER_OFFLOAD") == "1" || strings.EqualFold(os.Getenv("__GLX_VENDOR_LIBRARY_NAME"), "nvidia")
+	switch {
+	case !other:
+		return "NVIDIA's driver"
+	case offload:
+		return "NVIDIA's driver, and this app was started on the NVIDIA card"
+	}
+	return ""
+}
+
+// inVirtualMachine: a virtual machine's graphics, which lose the page with
+// DMA-BUF.
+func inVirtualMachine() bool {
 	for _, f := range []string{"/sys/class/dmi/id/sys_vendor", "/sys/class/dmi/id/product_name"} {
 		b, _ := os.ReadFile(f)
 		v := strings.ToLower(string(b))
 		for _, vm := range []string{"qemu", "vmware", "virtualbox", "innotek", "kvm", "bochs", "parallels", "virtual machine", "xen"} { // Hyper-V: "Virtual Machine"
 			if strings.Contains(v, vm) {
-				return "a virtual machine"
+				return true
 			}
 		}
 	}
-	return ""
+	return false
 }
 
 // childEnv: the environment for a program Chriscord starts for you

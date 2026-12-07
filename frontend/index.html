@@ -2950,6 +2950,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <select id="pf-render-mode">
           <option value="auto">Automatic</option>
           <option value="gpu">Graphics card</option>
+          <option value="gpu-copy">Graphics card, copied through memory</option>
           <option value="gpu-cpu">Graphics card, page painted by the CPU</option>
           <option value="legacy">Graphics card, older way</option>
           <option value="cpu">CPU only</option>
@@ -2957,7 +2958,8 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <p class="settings-hint" id="pf-render-hint"></p>
         <p class="settings-hint" id="pf-render-modes">If the app is slow or stutters (especially opening a server), try another one; the best one depends on your graphics card and its driver.
           <b>Graphics card</b> is the fastest where it works. <b>Page painted by the CPU</b> helps with older graphics chips that are slow at drawing pages.
-          <b>Older way</b> is for drivers where the window turns grey. <b>CPU only</b> works everywhere but is the slowest.</p>
+          <b>Copied through memory</b> is for drivers where the window turns grey (it's what Automatic picks for NVIDIA's own driver).
+          <span id="pf-render-legacy-hint"><b>Older way</b> is WebKit's drawing from before version 2.44. </span><b>CPU only</b> works everywhere but is the slowest.</p>
         <p class="settings-hint pf-gpu-problem hidden" id="pf-render-restart-note">Applies when Chriscord next starts.</p>
         <button class="settings-secondary-btn hidden" type="button" id="pf-render-restart" style="margin-top:4px">Restart now</button>
       </div>
@@ -16253,14 +16255,19 @@ function renderRendererSettings(){
   const box=document.getElementById('pf-render');if(!box)return;
   if(!rendererInfo?.supported){box.classList.add('hidden');return;}
   box.classList.remove('hidden');
-  document.getElementById('pf-render-mode').value=rendererInfo.mode;
+  const legacy=!!rendererInfo.legacyAvailable;
+  document.querySelector('#pf-render-mode option[value="legacy"]').hidden=!legacy;
+  document.getElementById('pf-render-legacy-hint').hidden=!legacy;
+  // "Older way" saved, but this WebKit (2.44+) doesn't have it: it runs as gpu-copy.
+  document.getElementById('pf-render-mode').value=(rendererInfo.mode==='legacy'&&!legacy)?'gpu-copy':rendererInfo.mode;
   let h=`Now drawing ${rendererInfo.active}`;
   if(rendererInfo.running==='auto')h+=` — chosen automatically (${rendererInfo.reason})`;
   h+='.';
   if(rendererInfo.gpus)h+=` Graphics found: ${rendererInfo.gpus}.`;
+  if(rendererInfo.webkit)h+=` WebKitGTK ${rendererInfo.webkit}.`;
   if(rendererInfo.envSet)h+=` Set by hand when Chriscord was started, which wins over this: ${rendererInfo.envSet}.`;
   document.getElementById('pf-render-hint').textContent=h;
-  const pending=rendererInfo.mode!==rendererInfo.running;
+  const pending=document.getElementById('pf-render-mode').value!==rendererInfo.running;
   document.getElementById('pf-render-restart-note').classList.toggle('hidden',!pending);
   document.getElementById('pf-render-restart').classList.toggle('hidden',!pending);
 }

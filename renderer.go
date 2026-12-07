@@ -4,11 +4,15 @@ package main
 // window). WebKitGTK has several ways to draw the page, and which one is
 // fast — or works at all — depends on the graphics card and its driver:
 //
-//	auto     the app picks (webview_linux.go: dmabufRendererRisky)
+//	auto     the app picks (webview_linux.go: setupRenderer)
 //	gpu      the graphics card, through DMA-BUF: the fastest where it works
+//	gpu-copy the graphics card draws, the frame is copied to the window
+//	         through memory: for drivers where DMA-BUF turns it grey
+//	         (NVIDIA's own driver); "auto" there
 //	gpu-cpu  the graphics card puts the window together, the CPU paints
 //	         the page: for graphics drivers that are slow at painting
-//	legacy   the graphics card, through WebKit's older path (no DMA-BUF)
+//	legacy   the graphics card, through WebKit's older path (no DMA-BUF):
+//	         WebKitGTK before 2.44 only; later it's taken as gpu-copy
 //	cpu      no graphics card at all: slowest, but works everywhere
 //
 // It's read once, as the app starts (WebKitGTK reads these settings before
@@ -26,7 +30,7 @@ import (
 	"strings"
 )
 
-var rendererModes = []string{"auto", "gpu", "gpu-cpu", "legacy", "cpu"}
+var rendererModes = []string{"auto", "gpu", "gpu-copy", "gpu-cpu", "legacy", "cpu"}
 
 func rendererFile() string { return filepath.Join(chriscordConfigDir(), "renderer") }
 
@@ -54,6 +58,10 @@ type RendererInfo struct {
 	Reason    string `json:"reason"`    // why, in "auto"
 	EnvSet    string `json:"envSet"`    // WEBKIT_* set by hand, which win
 	GPUs      string `json:"gpus"`      // the graphics cards found, in words
+	WebKit    string `json:"webkit"`    // the WebKitGTK version loaded ("2.54")
+	// LegacyAvailable: WebKitGTK still has its older drawing path (before
+	// 2.44), so "legacy" means something.
+	LegacyAvailable bool `json:"legacyAvailable"`
 }
 
 // GetRendererInfo: how the window is drawn, and the saved choice.
