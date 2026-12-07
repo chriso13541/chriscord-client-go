@@ -162,6 +162,20 @@ func TestFileRangeCap(t *testing.T) {
 	if w.Code != 206 || w.Body.Len() != fileRangeCap || !bytes.Equal(w.Body.Bytes(), plain[:fileRangeCap]) {
 		t.Fatalf("capped range: %d, %d bytes", w.Code, w.Body.Len())
 	}
+
+	// GStreamer's requests (Linux, localmedia.go) aren't capped: a seek to
+	// the middle gets everything from there to the end.
+	from := int64(len(plain) / 2)
+	r = httptest.NewRequest("GET", fileLocalPrefix+"x.e2ee", nil)
+	r.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
+	w = httptest.NewRecorder()
+	a.serveE2EEMedia(w, r)
+	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), plain[from:]) {
+		t.Fatalf("media range: %d, %d bytes, want %d", w.Code, w.Body.Len(), int64(len(plain))-from)
+	}
+	if cr, want := w.Header().Get("Content-Range"), fmt.Sprintf("bytes %d-%d/%d", from, len(plain)-1, len(plain)); cr != want {
+		t.Fatalf("Content-Range %q, want %q", cr, want)
+	}
 }
 
 // Attachments travel inside the encrypted message; the server's list only

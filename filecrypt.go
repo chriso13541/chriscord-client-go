@@ -608,6 +608,21 @@ func parseRange(h string, size int64) (from, to int64, ok bool) {
 
 // serveE2EEFile answers the page's /e2ee-file/<stored name> requests.
 func (a *App) serveE2EEFile(w http.ResponseWriter, r *http.Request) {
+	a.serveE2EE(w, r, true)
+}
+
+// serveE2EEMedia answers the same for GStreamer on Linux (localmedia.go),
+// whole: WebKitGTK's player doesn't ask again for the rest of a range
+// answered short — a seek ("bytes=X-") would play fileRangeCap's worth and
+// then jump to the end, taking the short answer as the end of the file.
+// The body streams, so a seek away just closes it.
+func (a *App) serveE2EEMedia(w http.ResponseWriter, r *http.Request) {
+	a.serveE2EE(w, r, false)
+}
+
+// serveE2EE: capped, an open-ended range is answered with at most
+// fileRangeCap bytes (the page's own players ask again).
+func (a *App) serveE2EE(w http.ResponseWriter, r *http.Request, capped bool) {
 	e := a.text.fileFor(r.URL.Path)
 	if e == nil {
 		http.NotFound(w, r)
@@ -617,7 +632,7 @@ func (a *App) serveE2EEFile(w http.ResponseWriter, r *http.Request) {
 	from, to, ranged := parseRange(r.Header.Get("Range"), size)
 	if !ranged {
 		from, to = 0, size-1
-	} else if to-from+1 > fileRangeCap {
+	} else if capped && to-from+1 > fileRangeCap {
 		to = from + fileRangeCap - 1 // a player asks for the rest as it needs it
 	}
 

@@ -96,7 +96,7 @@ func (a *App) serveLocalMedia(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rest, fileLocalPrefix): // an encrypted attachment, decrypted
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = rest
-		a.serveE2EEFile(w, r2)
+		a.serveE2EEMedia(w, r2) // whole ranges: GStreamer doesn't ask again
 	case strings.HasPrefix(rest, "/playable/"): // a converted copy
 		name := strings.TrimPrefix(rest, "/playable/")
 		if !playableName(name) {

@@ -752,7 +752,11 @@ body.pseudo-fs-on #titlebar { display:none; }
 #cam-preview.live video { display:block; }
 #cam-preview .cam-preview-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--text-muted); font-size:.82rem; }
 #cam-preview.live .cam-preview-empty { display:none; }
-#cam-preview video.cam-native-preview { display:block; position:absolute; inset:0; }
+/* The native preview borrows your call tile's element: a <video>, or a
+   <canvas> the size of the camera (pictures the app decoded itself). A
+   canvas doesn't stretch to inset:0 on its own; sized here like the
+   <video>, it fits the box instead of showing its top-left corner. */
+#cam-preview .cam-native-preview { display:block; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scaleX(-1); }
 #cam-preview .cam-preview-empty .ic { width:32px; height:32px; }
 .cam-btns { display:flex; gap:8px; flex-wrap:wrap; }
 .cam-btns .settings-secondary-btn { display:inline-flex; align-items:center; gap:6px; }
@@ -1125,7 +1129,6 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .text-file.open .tf-fade, .text-file .tf-body.short .tf-fade { display:none; }
 .text-file .tf-more { display:block; width:100%; border:none; border-top:1px solid var(--border); background:var(--bg-light); color:var(--text-muted); font:inherit; font-size:.76rem; font-weight:600; padding:5px; cursor:pointer; }
 .text-file .tf-more:hover { color:var(--text); }
-.text-file .tf-note, #text-viewer .tf-note { padding:6px 12px; font-size:.74rem; color:var(--text-muted); border-top:1px solid var(--border); }
 .text-file .tf-status { padding:10px 12px; font-size:.8rem; color:var(--text-muted); }
 .tf-code { margin:0; padding:8px 0; font-family:Consolas,'Cascadia Mono','SF Mono',Menlo,monospace; line-height:1.5; color:var(--text); white-space:pre; counter-reset:ln; tab-size:4; }
 .tf-code .l { display:block; padding:0 12px 0 0; min-height:1.5em; }
@@ -2412,7 +2415,6 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
     <div class="tv-head"><span class="tv-name"></span><span class="tf-meta"></span>
       <span class="tv-btns"><button type="button" class="tf-btn tv-md hidden" title="Show it rendered"><svg class="ic" aria-hidden="true"><use href="#ic-visibility"/></svg></button><button type="button" class="tf-btn tv-wrap" title="Wrap long lines"><svg class="ic" aria-hidden="true"><use href="#ic-description"/></svg></button><button type="button" class="tf-btn tv-copy" title="Copy"><svg class="ic" aria-hidden="true"><use href="#ic-content_copy"/></svg></button><button type="button" class="tf-btn tv-dl" title="Download"><svg class="ic" aria-hidden="true"><use href="#ic-download"/></svg></button><button type="button" class="tf-btn tv-close" title="Close (Esc)"><svg class="ic" aria-hidden="true"><use href="#ic-close"/></svg></button></span></div>
     <div class="tv-body"></div>
-    <div class="tf-note hidden"></div>
   </div>
 </div>
 <div class="modal-overlay hidden" id="pdf-viewer">
@@ -7409,11 +7411,6 @@ function buildTextFile(a){
       mdBtn.disabled=false;
       mdBtn.addEventListener('click',e=>{e.stopPropagation();preview=!preview;mdSetPreviewPref(preview);draw();});
     }
-    if(d.truncated||lineCount>TEXT_PREVIEW_LINES){
-      const note=document.createElement('div');note.className='tf-note';
-      note.textContent=d.truncated?`Showing the first ${fmtBytes(TEXT_PREVIEW_MAX)} \u2014 download it for the rest.`:`Showing the first ${TEXT_PREVIEW_LINES.toLocaleString()} lines \u2014 view the whole file for the rest.`;
-      el.appendChild(note);
-    }
     const copy=el.querySelector('.tf-copy'),full=el.querySelector('.tf-full');
     copy.disabled=full.disabled=false;
     copy.addEventListener('click',async e=>{e.stopPropagation();await copyText(d.text);toast(d.truncated?'Copied the part that\u2019s shown':'Copied');});
@@ -7448,8 +7445,6 @@ function openTextViewer(a,d){
   };
   draw();body.scrollTop=0;
   mdBtn.onclick=()=>{preview=!preview;mdSetPreviewPref(preview);draw();body.scrollTop=0;};
-  ov.querySelector('.tf-note').classList.toggle('hidden',!d.truncated);
-  ov.querySelector('.tf-note').textContent=`Showing the first ${fmtBytes(TEXT_PREVIEW_MAX)} \u2014 download it for the rest.`;
   ov.querySelector('.tv-wrap').onclick=()=>{wrap=!wrap;draw();};
   ov.querySelector('.tv-copy').onclick=async()=>{await copyText(d.text);toast(d.truncated?'Copied the part that\u2019s shown':'Copied');};
   ov.querySelector('.tv-dl').onclick=()=>downloadAttachment(a);
