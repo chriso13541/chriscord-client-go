@@ -106,6 +106,134 @@ int pwcap_load(char *err, int errlen) {
 	return ok ? 0 : -1;
 }
 
+// ── Scaling ─────────────────────────────────────────────────────────────
+//
+// Each output pixel averages the block of source pixels it covers, which
+// keeps text readable. Which block that is depends only on the two sizes,
+// so it's worked out once per pair of sizes (the tables below) rather than
+// with two 64-bit divisions for every pixel of every frame, and the
+// average divides by multiplying with a stored reciprocal. Together those
+// were five divisions a pixel: about 15 ms a frame for 2560x1440 to
+// 1920x1080, too slow for 60 fps.
+
+// Blocks of up to this many pixels average through recip[]; ceil(2^32/n)
+// gives exactly sum/n while 255*n*n < 2^32 (n <= 4103). Bigger blocks
+// (shrinking more than ~64 times each way) divide, as before.
+#define SCALE_RECIP_MAX 4096
+
+struct scaler {
+	int sw, sh, ow, oh; // the sizes the tables are for (x0 NULL: none yet)
+	int *x0;            // per output column: its first source column
+	int *xn;            // per output column: how many source columns
+	uint64_t *recip;    // recip[n] = ceil(2^32 / n), n = 1..maxn
+	int maxn;           // the biggest block; 0 = too big, divide instead
+};
+
+// span: the source range [*lo, *hi) that output index i of n covers, out of
+// size source indexes (bigger output: the nearest source pixel).
+static void span(int i, int size, int n, int *lo, int *hi) {
+	int a = (int)((long long)i * size / n), b = (int)((long long)(i + 1) * size / n);
+	if (b <= a)
+		b = a + 1;
+	if (b > size)
+		b = size;
+	*lo = a;
+	*hi = b;
+}
+
+static void scaler_free(struct scaler *s) {
+	free(s->x0);
+	free(s->xn);
+	free(s->recip);
+	memset(s, 0, sizeof *s);
+}
+
+static int scaler_prepare(struct scaler *s, int sw, int sh, int ow, int oh) {
+	if (s->x0 && s->sw == sw && s->sh == sh && s->ow == ow && s->oh == oh)
+		return 0;
+	scaler_free(s);
+	s->x0 = malloc(sizeof(int) * (size_t)ow);
+	s->xn = malloc(sizeof(int) * (size_t)ow);
+	if (!s->x0 || !s->xn) {
+		scaler_free(s);
+		return -1;
+	}
+	int maxx = 1, maxy = 1, lo, hi;
+	for (int x = 0; x < ow; x++) {
+		span(x, sw, ow, &lo, &hi);
+		s->x0[x] = lo;
+		s->xn[x] = hi - lo;
+		if (hi - lo > maxx)
+			maxx = hi - lo;
+	}
+	for (int y = 0; y < oh; y++) {
+		span(y, sh, oh, &lo, &hi);
+		if (hi - lo > maxy)
+			maxy = hi - lo;
+	}
+	long long maxn = (long long)maxx * maxy;
+	if (maxn <= SCALE_RECIP_MAX) {
+		s->recip = malloc(sizeof(uint64_t) * (size_t)(maxn + 1));
+		if (!s->recip) {
+			scaler_free(s);
+			return -1;
+		}
+		s->recip[0] = 0;
+		for (long long n = 1; n <= maxn; n++)
+			s->recip[n] = ((1ULL << 32) + (uint64_t)n - 1) / (uint64_t)n;
+		s->maxn = (int)maxn;
+	}
+	s->sw = sw;
+	s->sh = sh;
+	s->ow = ow;
+	s->oh = oh;
+	return 0;
+}
+
+// scale_into averages src (sw x sh, 4 bytes a pixel, tightly packed; red
+// first if rgb, else blue first) into the ow x oh block at ox, oy of dst
+// (w pixels a row), as B,G,R,255. -1 if the tables couldn't be made.
+static int scale_into(struct scaler *s, const uint8_t *src, int sw, int sh, int rgb,
+	uint8_t *dst, int w, int ox, int oy, int ow, int oh) {
+	if (scaler_prepare(s, sw, sh, ow, oh) != 0)
+		return -1;
+	int ri = rgb ? 0 : 2, bi = rgb ? 2 : 0; // where red and blue are in the source
+	size_t srow = (size_t)sw * 4;
+	for (int y = 0; y < oh; y++) {
+		int y0, y1;
+		span(y, sh, oh, &y0, &y1);
+		int ny = y1 - y0;
+		const uint8_t *row = src + (size_t)y0 * srow;
+		uint8_t *o = dst + ((size_t)(oy + y) * w + ox) * 4;
+		for (int x = 0; x < ow; x++) {
+			const uint8_t *p0 = row + (size_t)s->x0[x] * 4;
+			int nx = s->xn[x];
+			unsigned r = 0, g = 0, bl = 0;
+			for (int yy = 0; yy < ny; yy++) {
+				const uint8_t *p = p0 + (size_t)yy * srow;
+				for (int xx = 0; xx < nx; xx++, p += 4) {
+					r += p[ri];
+					g += p[1];
+					bl += p[bi];
+				}
+			}
+			unsigned n = (unsigned)(nx * ny);
+			if (s->maxn) {
+				uint64_t m = s->recip[n];
+				o[x * 4 + 0] = (uint8_t)((bl * m) >> 32);
+				o[x * 4 + 1] = (uint8_t)((g * m) >> 32);
+				o[x * 4 + 2] = (uint8_t)((r * m) >> 32);
+			} else {
+				o[x * 4 + 0] = (uint8_t)(bl / n);
+				o[x * 4 + 1] = (uint8_t)(g / n);
+				o[x * 4 + 2] = (uint8_t)(r / n);
+			}
+			o[x * 4 + 3] = 255;
+		}
+	}
+	return 0;
+}
+
 // ── One stream ──────────────────────────────────────────────────────────
 
 struct pwcap {
@@ -116,6 +244,16 @@ struct pwcap {
 	struct spa_hook listener;
 	struct spa_video_info_raw fmt;
 	int have_fmt;
+
+	// Three picture buffers take turns, so neither side holds mu while it
+	// works on a whole picture: PipeWire's thread copies into spare, then
+	// swaps it with frame under mu; pwcap_frame swaps frame with work under
+	// mu, then scales from work. Each buffer is owned by one side at a time.
+	uint8_t *spare; // PipeWire's thread only
+	size_t spare_cap;
+	uint8_t *work; // pwcap_frame only (its callers take turns)
+	size_t work_cap;
+	struct scaler sc; // pwcap_frame only
 
 	pthread_mutex_t mu; // guards everything below
 	uint8_t *frame;     // the newest picture, tightly packed, 4 bytes a pixel
@@ -211,18 +349,24 @@ static void on_process(void *data) {
 
 	int rgb = c->fmt.format == SPA_VIDEO_FORMAT_RGBx || c->fmt.format == SPA_VIDEO_FORMAT_RGBA;
 	size_t need = (size_t)w * h * 4;
-	pthread_mutex_lock(&c->mu);
-	if (c->cap < need) {
-		uint8_t *nf = realloc(c->frame, need);
-		if (!nf) {
-			pthread_mutex_unlock(&c->mu);
+	// Copy outside the lock, into this thread's own buffer, then make it
+	// the newest: the copy never waits for pwcap_frame's scaling.
+	if (c->spare_cap < need) {
+		uint8_t *nf = realloc(c->spare, need);
+		if (!nf)
 			goto done;
-		}
-		c->frame = nf;
-		c->cap = need;
+		c->spare = nf;
+		c->spare_cap = need;
 	}
 	for (int r = 0; r < h; r++)
-		memcpy(c->frame + (size_t)r * w * 4, src + (size_t)(y + r) * stride + (size_t)x * 4, (size_t)w * 4);
+		memcpy(c->spare + (size_t)r * w * 4, src + (size_t)(y + r) * stride + (size_t)x * 4, (size_t)w * 4);
+	pthread_mutex_lock(&c->mu);
+	uint8_t *tb = c->frame;
+	size_t tc = c->cap;
+	c->frame = c->spare;
+	c->cap = c->spare_cap;
+	c->spare = tb;
+	c->spare_cap = tc;
 	c->fw = w;
 	c->fh = h;
 	c->rgb = rgb;
@@ -330,10 +474,18 @@ int pwcap_frame(pwcap *c, uint8_t *dst, int w, int h) {
 		pthread_mutex_unlock(&c->mu);
 		return PWCAP_SAME;
 	}
+	// Take the newest picture (swap it with work) and let go of the lock
+	// before scaling, so PipeWire's thread can store the next one meanwhile.
+	uint8_t *tb = c->work;
+	size_t tc = c->work_cap;
+	c->work = c->frame;
+	c->work_cap = c->cap;
+	c->frame = tb;
+	c->cap = tc;
 	c->fresh = 0;
 	int sw = c->fw, sh = c->fh, rgb = c->rgb;
-	const uint8_t *src = c->frame;
-	int ri = rgb ? 0 : 2, bi = rgb ? 2 : 0; // where red and blue are in the source
+	pthread_mutex_unlock(&c->mu);
+	const uint8_t *src = c->work;
 
 	// Fit the picture in w x h keeping its shape; the rest is black.
 	int ow = w, oh = (int)((long long)sh * w / sw);
@@ -346,6 +498,9 @@ int pwcap_frame(pwcap *c, uint8_t *dst, int w, int h) {
 	if (oh < 1)
 		oh = 1;
 	int ox = (w - ow) / 2, oy = (h - oh) / 2;
+	int same = ow == sw && oh == sh && !rgb;
+	if (!same && scaler_prepare(&c->sc, sw, sh, ow, oh) != 0)
+		return PWCAP_SAME; // out of memory: keep sending the last picture
 	if (ow != w || oh != h) {
 		for (size_t i = 0; i < (size_t)w * h; i++) {
 			dst[i * 4 + 0] = dst[i * 4 + 1] = dst[i * 4 + 2] = 0;
@@ -353,50 +508,17 @@ int pwcap_frame(pwcap *c, uint8_t *dst, int w, int h) {
 		}
 	}
 
-	if (ow == sw && oh == sh && !rgb) {
+	if (same) {
 		for (int y = 0; y < oh; y++) {
 			uint8_t *o = dst + ((size_t)(oy + y) * w + ox) * 4;
 			memcpy(o, src + (size_t)y * sw * 4, (size_t)sw * 4);
 			for (int x = 0; x < ow; x++)
 				o[x * 4 + 3] = 255;
 		}
-		pthread_mutex_unlock(&c->mu);
 		return PWCAP_FRESH;
 	}
 
-	// Smaller (the usual case): each output pixel averages the block of
-	// source pixels it covers, which keeps text readable. Bigger: the
-	// nearest source pixel.
-	for (int y = 0; y < oh; y++) {
-		int y0 = (int)((long long)y * sh / oh), y1 = (int)((long long)(y + 1) * sh / oh);
-		if (y1 <= y0)
-			y1 = y0 + 1;
-		if (y1 > sh)
-			y1 = sh;
-		uint8_t *o = dst + ((size_t)(oy + y) * w + ox) * 4;
-		for (int x = 0; x < ow; x++) {
-			int x0 = (int)((long long)x * sw / ow), x1 = (int)((long long)(x + 1) * sw / ow);
-			if (x1 <= x0)
-				x1 = x0 + 1;
-			if (x1 > sw)
-				x1 = sw;
-			unsigned r = 0, g = 0, bl = 0, n = 0;
-			for (int yy = y0; yy < y1; yy++) {
-				const uint8_t *p = src + ((size_t)yy * sw + x0) * 4;
-				for (int xx = x0; xx < x1; xx++, p += 4) {
-					r += p[ri];
-					g += p[1];
-					bl += p[bi];
-					n++;
-				}
-			}
-			o[x * 4 + 0] = (uint8_t)(bl / n);
-			o[x * 4 + 1] = (uint8_t)(g / n);
-			o[x * 4 + 2] = (uint8_t)(r / n);
-			o[x * 4 + 3] = 255;
-		}
-	}
-	pthread_mutex_unlock(&c->mu);
+	scale_into(&c->sc, src, sw, sh, rgb, dst, w, ox, oy, ow, oh); // tables made above
 	return PWCAP_FRESH;
 }
 
@@ -423,5 +545,8 @@ void pwcap_close(pwcap *c) {
 		pw.pw_thread_loop_destroy(c->loop);
 	pthread_mutex_destroy(&c->mu);
 	free(c->frame);
+	free(c->spare);
+	free(c->work);
+	scaler_free(&c->sc);
 	free(c);
 }
