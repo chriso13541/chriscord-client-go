@@ -120,28 +120,11 @@ func portalFeed(pc *portalCapture, w, h, fps int, tee *frameTee) screenFeed {
 		for i := 3; i < len(frame); i += 4 {
 			frame[i] = 255 // black until the first picture
 		}
-		interval := time.Second / time.Duration(fps)
-		timer := time.NewTimer(time.Hour)
-		defer timer.Stop()
-		start := time.Now()
-		fresh, repeats := 0, 0
-		statT := start
-		for i := 0; ; i++ {
-			due := start.Add(time.Duration(i) * interval)
-			if d := time.Until(due); d > 0 {
-				timer.Reset(d)
-				select {
-				case <-stop:
-					return nil
-				case <-timer.C:
-				}
-			} else {
-				select {
-				case <-stop:
-					return nil
-				default:
-				}
-			}
+		pace := newFramePace(fps) // late frames dropped, not sent late
+		defer pace.stop()
+		fresh, repeats, dropped := 0, 0, 0
+		statT := time.Now()
+		for pace.next(stop) {
 			switch pc.cap.frame(frame, w, h) {
 			case C.PWCAP_FRESH:
 				fresh++
@@ -155,9 +138,11 @@ func portalFeed(pc *portalCapture, w, h, fps int, tee *frameTee) screenFeed {
 				return nil // FFmpeg has stopped
 			}
 			if el := time.Since(statT); el >= 30*time.Second {
-				log.Printf("screen: Wayland stream: %d fresh, %d repeated in %.0fs", fresh, repeats, el.Seconds())
-				fresh, repeats, statT = 0, 0, time.Now()
+				dropped += pace.takeDropped()
+				log.Printf("screen: Wayland stream: %d fresh, %d repeated, %d dropped (too slow to send in time) in %.0fs", fresh, repeats, dropped, el.Seconds())
+				fresh, repeats, dropped, statT = 0, 0, 0, time.Now()
 			}
 		}
+		return nil // stopped
 	}
 }

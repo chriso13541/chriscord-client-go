@@ -340,6 +340,5 @@ func portalInput(o ScreenStart, tee *frameTee) ([]string, int, int, screenFeed, 
 	}
 	w, h := shareSize(sw, sh, o.Height)
 	log.Printf("screen: sharing through the desktop's portal, %dx%d (sent at %dx%d)", sw, sh, w, h)
-	return []string{"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", w, h),
-		"-framerate", strconv.Itoa(o.FPS), "-i", "pipe:0"}, w, h, portalFeed(pc, w, h, o.FPS, tee), nil
+	return append(wallclockInput("bgra", w, h, o.FPS), "-i", "pipe:0"), w, h, portalFeed(pc, w, h, o.FPS, tee), nil
 }

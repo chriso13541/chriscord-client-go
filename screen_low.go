@@ -126,8 +126,8 @@ func (a *App) startScreenLow(main *nativeCamera, want screenLowSize) error {
 	if main.tee != nil {
 		// Same frames as the main share, at this rate, scaled by FFmpeg.
 		sink := main.tee.add(fps, main.w*main.h*4)
-		input = []string{"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", main.w, main.h),
-			"-framerate", fmt.Sprint(fps), "-i", "pipe:0", "-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear", w, h)}
+		input = append(wallclockInput("bgra", main.w, main.h, fps),
+			"-i", "pipe:0", "-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear", w, h))
 		feed = func(out io.Writer, stop <-chan struct{}) error {
 			defer main.tee.remove(sink)
 			return sink.feed(out, stop, fps)
@@ -288,27 +288,10 @@ func (t *frameTee) publish(frame []byte) {
 // feed writes the latest frame to out at exactly fps (repeating it when no
 // newer one has come), like the copier's own feed.
 func (s *teeSink) feed(out io.Writer, stop <-chan struct{}, fps int) error {
-	interval := time.Second / time.Duration(fps)
 	frame := make([]byte, len(s.buf))
-	timer := time.NewTimer(time.Hour)
-	defer timer.Stop()
-	start := time.Now()
-	for i := 0; ; i++ {
-		due := start.Add(time.Duration(i) * interval)
-		if d := time.Until(due); d > 0 {
-			timer.Reset(d)
-			select {
-			case <-stop:
-				return nil
-			case <-timer.C:
-			}
-		} else {
-			select {
-			case <-stop:
-				return nil
-			default:
-			}
-		}
+	pace := newFramePace(fps) // late frames dropped, not sent late
+	defer pace.stop()
+	for pace.next(stop) {
 		s.mu.Lock()
 		if s.have {
 			copy(frame, s.buf)
@@ -319,4 +302,5 @@ func (s *teeSink) feed(out io.Writer, stop <-chan struct{}, fps int) error {
 			return nil // FFmpeg has stopped
 		}
 	}
+	return nil // stopped
 }

@@ -67,30 +67,13 @@ func gdiFeed(open func() *C.gdicap, what string, w, h, fps int, tee *frameTee) s
 		defer C.gdicap_close(c)
 		frame := unsafe.Slice((*byte)(C.gdicap_bits(c)), w*h*4)
 
-		interval := time.Second / time.Duration(fps)
-		timer := time.NewTimer(time.Hour)
-		defer timer.Stop()
-		start := time.Now()
-		fails, copies, repeats := 0, 0, 0
+		pace := newFramePace(fps) // late frames dropped, not sent late
+		defer pace.stop()
+		fails, copies, dropped := 0, 0, 0
 		var spent time.Duration
-		statT := start
-		for i := 0; ; i++ {
-			due := start.Add(time.Duration(i) * interval)
-			if d := time.Until(due); d > 0 {
-				timer.Reset(d)
-				select {
-				case <-stop:
-					return nil
-				case <-timer.C:
-				}
-			} else {
-				select {
-				case <-stop:
-					return nil
-				default:
-				}
-			}
-			if time.Since(due) < interval { // on time: a fresh picture
+		statT := time.Now()
+		for i := 0; pace.next(stop); i++ {
+			{ // pace.next only returns on time (late slots are dropped): always a fresh copy
 				t0 := time.Now()
 				switch C.gdicap_frame(c, 1) {
 				case C.GDICAP_OK:
@@ -106,8 +89,6 @@ func gdiFeed(open func() *C.gdicap, what string, w, h, fps int, tee *frameTee) s
 				spent += time.Since(t0)
 				copies++
 				tee.publish(frame)
-			} else {
-				repeats++
 			}
 			if _, err := out.Write(frame); err != nil {
 				return nil // FFmpeg has stopped
@@ -117,10 +98,12 @@ func gdiFeed(open func() *C.gdicap, what string, w, h, fps int, tee *frameTee) s
 				if copies > 0 {
 					avg = spent / time.Duration(copies)
 				}
-				log.Printf("screen: %s copy: %d fresh, %d repeated in %.0fs (%.1f ms per copy)",
-					what, copies, repeats, el.Seconds(), float64(avg)/float64(time.Millisecond))
-				copies, repeats, spent, statT = 0, 0, 0, time.Now()
+				dropped += pace.takeDropped()
+				log.Printf("screen: %s copy: %d sent, %d dropped (too slow to send in time) in %.0fs (%.1f ms per copy)",
+					what, copies, dropped, el.Seconds(), float64(avg)/float64(time.Millisecond))
+				copies, dropped, spent, statT = 0, 0, 0, time.Now()
 			}
 		}
+		return nil // stopped
 	}
 }

@@ -448,8 +448,7 @@ func screenInput(o ScreenStart, tee *frameTee) ([]string, int, int, screenFeed, 
 			// the screen DC uses too; the copy is scaled to the send size.
 			w, h := shareSize(m.w, m.h, o.Height)
 			log.Printf("screen: Windows build %d; sharing monitor %d with a plain GDI copy at %dx%d", windowsBuild(), handle, w, h)
-			return []string{"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", w, h),
-				"-framerate", strconv.Itoa(o.FPS), "-i", "pipe:0"}, w, h, gdiScreenFeed(m.rect, w, h, o.FPS, tee), nil
+			return append(wallclockInput("bgra", w, h, o.FPS), "-i", "pipe:0"), w, h, gdiScreenFeed(m.rect, w, h, o.FPS, tee), nil
 		}
 		return nil, 0, 0, nil, errors.New("that screen isn't connected any more")
 	}
@@ -475,8 +474,7 @@ func screenInput(o ScreenStart, tee *frameTee) ([]string, int, int, screenFeed, 
 		}
 		w, h := shareSize(sw, sh, o.Height)
 		log.Printf("screen: Windows build %d; sharing window %d without the yellow border (PrintWindow copy)", windowsBuild(), hwnd)
-		return []string{"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", w, h),
-			"-framerate", strconv.Itoa(o.FPS), "-i", "pipe:0"}, w, h, gdiWindowFeed(hwnd, w, h, o.FPS, tee), nil
+		return append(wallclockInput("bgra", w, h, o.FPS), "-i", "pipe:0"), w, h, gdiWindowFeed(hwnd, w, h, o.FPS, tee), nil
 	}
 	args, w, h, err := screenInputArgs(o)
 	return args, w, h, nil, err
