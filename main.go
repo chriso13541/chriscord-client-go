@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"log"
 	"net/http"
 	"strings"
 	"os"
@@ -35,6 +36,12 @@ func main() {
 			_ = setStartup(false, "")
 			return
 		}
+	}
+	// Already open: bring that window to the front and leave quietly
+	// (status 0, so the launcher doesn't report a failed start).
+	if handOffToRunningCopy() {
+		log.Printf("already open: brought that window to the front")
+		os.Exit(0)
 	}
 	app := NewApp()
 	allowOtherInstanceToFocus()
