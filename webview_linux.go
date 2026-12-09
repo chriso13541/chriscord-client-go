@@ -122,13 +122,9 @@ func setupRenderer() {
 	nvidia := nvidiaDrawsWindow() != ""
 
 	set := map[string]string{} // variable → value
-	renderNode := windowGPURenderNode()
 	gpu := func() {
 		set["WEBKIT_DISABLE_DMABUF_RENDERER"] = "0"
 		set["WEBKIT_FORCE_DMABUF_RENDERER"] = "1"
-		if renderNode != "" {
-			set["WEBKIT_WEB_RENDER_DEVICE_FILE"] = renderNode
-		}
 	}
 	switch mode {
 	case "gpu":
@@ -205,9 +201,6 @@ func setupRenderer() {
 	if len(byHand) > 0 {
 		msg += "; set by hand: " + rendererState.EnvSet
 	}
-	if d := os.Getenv("WEBKIT_WEB_RENDER_DEVICE_FILE"); d != "" {
-		msg += " (drawing on " + d + ")"
-	}
 	log.Printf("%s. WebKitGTK %s. Graphics: %s. Settings > Performance changes it.", msg, rendererState.WebKit, rendererState.GPUs)
 }
 
@@ -219,7 +212,6 @@ var rendererVars = []string{
 	"WEBKIT_SKIA_ENABLE_CPU_RENDERING",
 	"WEBKIT_FORCE_DMABUF_RENDERER",
 	"WEBKIT_DMABUF_RENDERER_FORCE_SHM",
-	"WEBKIT_WEB_RENDER_DEVICE_FILE",
 }
 
 // gpuVendors: the PCI vendor ids of the graphics cards the kernel drives
@@ -257,55 +249,6 @@ func describeGPUs() string {
 		return "none found"
 	}
 	return strings.Join(parts, ", ")
-}
-
-// windowGPURenderNode: on a laptop with NVIDIA's driver loaded and another
-// graphics chip drawing the window (Optimus: Intel or AMD draws the
-// desktop, nvidiaDrawsWindow is ""), that chip's render node, for
-// WEBKIT_WEB_RENDER_DEVICE_FILE. "" anywhere else (WebKit's own pick).
-//
-// Left to itself WebKit can pick the NVIDIA card's node (when GTK's GL
-// display can't name its device, as on X11, it takes the first DRM device
-// with a render node). Mesa has no driver for that node, and NVIDIA's own
-// GBM needs driver 495 or later, so Mesa falls back to llvmpipe: the page
-// "on the graphics card", really drawn by the CPU (a ThinkPad W540: HD
-// 4600 drawing the desktop, a Kepler Quadro on driver 470). Drawing on
-// the chip that shows the window is also what WebKit wants anyway: its
-// buffers go to that chip without crossing between the two.
-func windowGPURenderNode() string {
-	if _, err := os.Stat("/proc/driver/nvidia/version"); err != nil {
-		return "" // no NVIDIA driver: WebKit's pick is fine
-	}
-	if nvidiaDrawsWindow() != "" {
-		return "" // NVIDIA draws the window: handled in setupRenderer
-	}
-	return otherRenderNodeIn("/sys/class/drm")
-}
-
-// otherRenderNodeIn: the render node of an Intel or AMD chip under sysDRM
-// (/sys/class/drm), as /dev/dri/renderD…; the boot screen's if two.
-func otherRenderNodeIn(sysDRM string) string {
-	ents, _ := os.ReadDir(sysDRM)
-	var pick string
-	for _, e := range ents {
-		n := e.Name()
-		if !strings.HasPrefix(n, "renderD") {
-			continue
-		}
-		dev := filepath.Join(sysDRM, n, "device")
-		b, err := os.ReadFile(filepath.Join(dev, "vendor"))
-		if err != nil {
-			continue
-		}
-		if v := strings.ToLower(strings.TrimSpace(string(b))); v != "0x8086" && v != "0x1002" {
-			continue
-		}
-		// Two of them (rare): the one the firmware showed the boot screen on.
-		if bv, _ := os.ReadFile(filepath.Join(dev, "boot_vga")); strings.TrimSpace(string(bv)) == "1" || pick == "" {
-			pick = "/dev/dri/" + n
-		}
-	}
-	return pick
 }
 
 // nvidiaDrawsWindow: why NVIDIA's own driver draws this window ("" if it
