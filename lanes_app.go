@@ -67,6 +67,12 @@ type appLane struct {
 	k      *laneKeys
 	last   []byte // the last command or click sent, for a resend
 	lastAt time.Time
+	// sendMu: held while a message is numbered and written, so this
+	// lane's messages leave in the order they're numbered — the plugin
+	// drops any numbered before one it has already had (a ping and a
+	// click at once, or a command before the lane's hello, would lose
+	// one). Taken before lc.mu, never while holding it.
+	sendMu sync.Mutex
 }
 
 type laneClient struct {
@@ -461,6 +467,11 @@ func (lc *laneClient) lane(id string) (*appLane, error) {
 		return nil, err
 	}
 	l := &appLane{plugin: id, key: strings.ToLower(p.PublicKey), k: k}
+	// Held until the hello is out: anything sent on this lane meanwhile
+	// (it's findable from here on) waits, so it can't reach the plugin
+	// before the hello does.
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
 	lc.mu.Lock()
 	if o := lc.lanes[id]; o != nil { // opened meanwhile
 		lc.mu.Unlock()
@@ -604,6 +615,9 @@ func (lc *laneClient) send(id string, v interface{}) error {
 }
 
 func (lc *laneClient) sendOn(l *appLane, plain []byte, keep bool) error {
+	// Numbered and written in one go (sendMu), as the SDK's Send does.
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
 	lc.mu.Lock()
 	n, data := l.k.seal(laneToPlugin, plain)
 	if keep {
