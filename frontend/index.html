@@ -16606,6 +16606,14 @@ function init(){
     },voiceRetries===1?300:2000);
   });
   window.runtime.EventsOn('net:changed',reconnectNow); // VPN on/off, new Wi-Fi (netwatch.go)
+  // This computer's clock, compared with the server's at each connect
+  // (clock.go): far off, plugins refuse its lanes. Stays up until a
+  // connect finds it right again (the app reconnects when the clock changes).
+  let clockWarned=false;
+  window.runtime.EventsOn('clock:off',msg=>{
+    if(msg){clockWarned=true;toast(msg,true,null,true);}
+    else if(clockWarned){clockWarned=false;document.getElementById('toast').classList.remove('show');}
+  });
   window.runtime.EventsOn('ws:disconnected',()=>{if(state.wsConnected){
     const inCall=rememberVoiceForRejoin(); // before the voice list is cleared
     toast(inCall?'Disconnected from server — you\u2019ll rejoin the call when it\u2019s back.':'Disconnected from server',true);

@@ -978,9 +978,11 @@ func (a *App) GetServerInfo(domain string) (*ServerInfo, error) {
 func getServerInfoCtx(ctx context.Context, domain string) (*ServerInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", normaliseHTTP(domain)+"/api/info", nil)
 	if err != nil { return nil, err }
+	sent := time.Now()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil { return nil, fmt.Errorf("cannot reach server: %w", err) }
 	defer resp.Body.Close()
+	noteServerDate(resp.Header, sent, time.Now()) // how far this computer's clock is from the server's (clock.go)
 	var info ServerInfo
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil { return nil, err }
 	return &info, nil
@@ -1147,6 +1149,9 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs; joinV2 = info.RequireJoinV2 }
 	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
 	a.rosterWantStrict(joinV2) // and whether its member list should be quantum-safe only (roster_app.go)
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "clock:off", a.ClockWarning()) // this computer's clock, compared with the server's (clock.go)
+	}
 	customName := ""
 	for _, s := range a.servers {
 		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself

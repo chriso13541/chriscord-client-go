@@ -82,8 +82,29 @@ func dropPooledConnections() {
 	}
 }
 
-// startNetWatcher runs for as long as the app does.
+// startNetWatcher runs for as long as the app does. It also watches the
+// clock (clock.go): changed under the app, it's handled like a network
+// change, except the connection is ended and made again whether or not it
+// still answers — what was set up under the wrong time (lanes a plugin
+// refused, the offset from the server's clock) is set up again.
 func (a *App) startNetWatcher() {
+	watchClock(netCheckEvery, func(jump time.Duration) {
+		log.Printf("clock: this computer's clock changed by %v — reconnecting", jump.Round(time.Second))
+		netMu.Lock()
+		close(netChanged)
+		netChanged = make(chan struct{})
+		netMu.Unlock()
+		dropPooledConnections()
+		a.mu.Lock()
+		conn := a.ws
+		a.mu.Unlock()
+		if conn != nil {
+			conn.Close() // the usual disconnect → reconnect follows
+		}
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "net:changed")
+		}
+	})
 	go func() {
 		last := netFingerprint()
 		for {
