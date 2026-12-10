@@ -376,6 +376,10 @@ func pqCheckMember(edHex string, pqID, pqBind, pqSig *string, x25519Pub, mlkemEK
 	return true
 }
 
+// Not used by the member list's rules any more (roster.go: rosterRules 2 —
+// it made apps that pinned keys at different times disagree on the list);
+// kept so pq_identities.json files keep reading the same.
+//
 // pqRosterFrom is the entry (by position) of member list id from which a
 // pinned signer's signatures must carry ML-DSA: the length of the list when
 // this app first checked it with this in place. Entries before were signed

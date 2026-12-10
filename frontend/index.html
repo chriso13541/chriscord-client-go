@@ -15885,8 +15885,8 @@ async function renderRosterModal(fetchView){
     const waiting=info.proposals||[];
     const diffs=manager?rosterDifferences(info,view):[];
     html=`<div class="rl-status">${icon('verified_user')}<div><b>On.</b> Changes need ${esc(rosterApprovalText(info.policy))}.
-      <div class="rl-sub">List code <b>${esc(rosterCode(info.head))}</b> — everyone’s app should show the same.${info.rejected?` ${info.rejected} entr${info.rejected===1?'y':'ies'} the server stored didn’t check out and ${info.rejected===1?'was':'were'} ignored.`:''}</div></div></div>
-      ${info.forks.length?`<div class="rl-warn">${icon('gpp_maybe')}<div><b>${info.forks.map(esc).join(', ')} ${info.forks.length===1?'is':'are'} being shown a different member list.</b> Their messages were sent with a list your app has never had. The server may be showing people different lists — compare list codes with them.</div></div>`:''}
+      <div class="rl-sub">List code <b>${esc(rosterCode(info.head))}</b> — everyone’s app should show the same.${info.rejected?` ${info.rejected} entr${info.rejected===1?'y':'ies'} the server stored didn’t check out and ${info.rejected===1?'was':'were'} ignored.`:''}${(info.rejected_why||[]).length?`<details class="rl-sub"><summary>Which, and why</summary>${info.rejected_why.map(w=>`<div>${esc(w)}</div>`).join('')}</details>`:''}</div></div></div>
+      ${info.forks.length?`<div class="rl-warn">${icon('gpp_maybe')}<div><b>${info.forks.map(esc).join(', ')} ${info.forks.length===1?'is':'are'} being shown a different member list.</b> Their messages were sent with a list your app has never had. The server may be showing people different lists — compare list codes with them. An app on an older version works some entries out differently too: check everyone (and each of your own devices) is up to date.</div></div>`:''}
       <div class="settings-label">Waiting for approval</div>
       ${waiting.length?waiting.map(p=>{
         let op={};try{op=typeof p.op==='string'?JSON.parse(p.op):p.op;}catch{}

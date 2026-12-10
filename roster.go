@@ -231,13 +231,42 @@ func (e *RosterEntry) sign(priv ed25519.PrivateKey) {
 	e.Sigs = append(e.Sigs, RosterSig{Key: pub, Sig: hex.EncodeToString(ed25519.Sign(priv, msg)), PQ: pqSign64(priv, msg)})
 }
 
-// checkedSigners is signers() with the quantum-safe half (pqsign.go): a
-// signer whose ML-DSA key is pinned only counts if their ML-DSA signature
-// holds up too — once they've made one earlier in this list (pqSeen), or
-// from the entry where this app started requiring it (pqRosterFrom).
-// Before either, an Ed25519 signature alone still counts: older entries
-// were made before there was anything else. pq: who signed both ways.
-func (r *Roster) checkedSigners(e RosterEntry, listID string) (signers, pq map[string]bool) {
+// rosterRules: the version of the rules below for whether an entry holds
+// up. Apps that disagree on those disagree on the list's head, so a change
+// to them is a new number (rosterPin.Rules: an app that pinned a head under
+// older rules takes the one these give, once).
+//
+//	1: a signer whose ML-DSA key this app had pinned needed an ML-DSA
+//	   signature from where this app first checked the list (pqRosterFrom)
+//	2: only what the list itself says decides (checkedSigners)
+const rosterRules = 2
+
+// checkedSigners is signers() with the quantum-safe half (pqsign.go).
+//
+// Whether an entry holds up must come out the same in every app that
+// checks it — the list's head is how apps tell they're shown the same list
+// — so it depends on the log alone, not on what this app has pinned or
+// when it first looked:
+//
+//   - Once a signer has signed an entry in this list with ML-DSA as well
+//     (pqSeen: an ML-DSA signature was there), every later signature of
+//     theirs needs one too; without it, theirs doesn't count. Every app
+//     sees the same entries, so every app decides the same.
+//   - An ML-DSA signature that's there is checked against the signer's
+//     pinned ML-DSA key where this app has one. One that doesn't hold up
+//     was forged (or the key isn't theirs): their signature doesn't count
+//     here, and this app shows the list as different from anyone's who
+//     took it — which is what that warning is for.
+//
+// Before rules 2, a signer whose key this app had pinned also needed one
+// from where this app first checked the list (pqRosterFrom). Apps pin keys
+// at different times, so an Ed25519-only entry (from an app from before
+// ML-DSA) went in on one app and not on another — the same account's
+// phone and desktop then showed different list codes.
+//
+// pq: who signed both ways (an ML-DSA signature there and, where this app
+// can check it, holding up).
+func (r *Roster) checkedSigners(e RosterEntry, _ string) (signers, pq map[string]bool) {
 	signers, pq = e.signers(), map[string]bool{}
 	if len(e.Sigs) > rosterMaxSigs {
 		return signers, pq
@@ -248,14 +277,14 @@ func (r *Roster) checkedSigners(e RosterEntry, listID string) (signers, pq map[s
 		if !signers[k] || s.PQ == "" {
 			continue
 		}
-		if pk, ok := pqIdentityOf(k); ok && pqVerify64(pk, msg, s.PQ) {
-			pq[k] = true
+		if pk, ok := pqIdentityOf(k); ok && !pqVerify64(pk, msg, s.PQ) {
+			delete(signers, k)
+			continue
 		}
+		pq[k] = true
 	}
-	from := pqRosterFrom(listID)
 	for k := range signers {
-		need := r.pqSeen[k] || (from >= 0 && r.Applied >= from && pqRequired(k))
-		if need && !pq[k] {
+		if r.pqSeen[k] && !pq[k] {
 			delete(signers, k)
 		}
 	}

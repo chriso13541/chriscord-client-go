@@ -53,6 +53,14 @@ type rosterPin struct {
 	Head    string          `json:"head,omitempty"` // the list's head after them (first 16 characters)
 	Rotate  map[string]bool `json:"rotate,omitempty"`
 	Joins   []string        `json:"joins,omitempty"` // invite secrets waiting to be used (base64url)
+	// Rules: the rules (rosterRules) Head was worked out under. A pin from
+	// older rules takes the head these rules give, once — older rules could
+	// differ from app to app, so its head may have been this app's alone.
+	Rules int `json:"rules,omitempty"`
+	// RulesAt: when this app moved to these rules (unix seconds). Messages
+	// from before then carry heads from the older rules, so they aren't
+	// taken as a sign of a different list (rosterNoteHead).
+	RulesAt int64 `json:"rules_at,omitempty"`
 }
 
 type rosterProposal struct {
@@ -77,6 +85,8 @@ type rosterClient struct {
 	heads     map[string]bool // every head (first 16 characters) the list has had
 	pin       *rosterPin
 	forks     map[string]string // member → the unknown head their message carried (a different list?)
+	fetchBad  bool              // the last fetch failed: an unknown head proves nothing yet
+	unsure    map[string]string // member → a head seen while fetching failed (decided by the next fetch)
 	refreshT  *time.Timer
 	loading   bool
 	again     bool
@@ -162,7 +172,7 @@ func (rc *rosterClient) begin() {
 	if rc.scope != scope {
 		rc.scope, rc.domain, rc.me = scope, id.domain, id.idHex
 		rc.entries, rc.lastSeq, rc.r, rc.proposals = nil, 0, nil, nil
-		rc.heads, rc.forks = map[string]bool{}, map[string]string{}
+		rc.heads, rc.forks, rc.unsure = map[string]bool{}, map[string]string{}, map[string]string{}
 		rc.pin = loadRosterPin(rc.app.rosterPinPath(), scope)
 		// Until the list is fetched and checked, nobody gets keys — not
 		// even on a server that (says it) has none.
@@ -263,6 +273,9 @@ func (rc *rosterClient) refreshOnce() {
 				rc.mu.Unlock()
 			} else {
 				log.Printf("roster: fetching: %v", err)
+				rc.mu.Lock()
+				rc.fetchBad = true
+				rc.mu.Unlock()
 				return
 			}
 		}
@@ -295,6 +308,7 @@ func (rc *rosterClient) refreshOnce() {
 		return
 	}
 	rc.proposals = proposals
+	rc.fetchBad = false
 	rc.integrateLocked(all, after)
 	pending := rc.pendingJoinsLocked()
 	rc.mu.Unlock()
@@ -336,10 +350,6 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 			rc.state, rc.problem = rosterReplaced, "the member list doesn't check out: "+err.Error()
 			return
 		}
-		// Entries past what this app has worked through so far need
-		// ML-DSA signatures from anyone whose ML-DSA key it has pinned
-		// (pqsign.go: pqRosterFrom) — set the first time only.
-		notePQRosterFrom(r.ID, r.Applied)
 		if rc.pin != nil && rc.pin.ID == r.ID && rc.pin.Applied > 0 {
 			// Same list: it has to hold at least what this app already
 			// worked through, the same way. Fewer entries means the server
@@ -350,6 +360,13 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 			case rc.pin.Applied > len(rc.entries):
 				why = fmt.Sprintf("is missing changes this app has already seen (it has %d, this app had %d) — it was rolled back, or is hiding some", len(rc.entries), rc.pin.Applied)
 			case rc.pin.Head != "" && headPrefix(r.Head) != rc.pin.Head:
+				if rc.pin.Rules < rosterRules {
+					// Worked out under older rules, which could differ from
+					// app to app (roster.go: checkedSigners): no sign of
+					// tampering. The entry count above still has to hold.
+					log.Printf("roster: the member list's code is %s under this version's rules (was %s here) — taking it", headPrefix(r.Head), rc.pin.Head)
+					break
+				}
 				why = "isn't the one this app saw before: changes it had seen were altered"
 			}
 			if why != "" {
@@ -377,7 +394,8 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 		if rc.pin != nil {
 			joins = rc.pin.Joins // invites waiting to be used (RosterJoin)
 		}
-		rc.pin = &rosterPin{ID: rc.r.ID, Applied: rc.r.Applied + len(rc.r.Rejected), Head: headPrefix(rc.r.Head), Joins: joins}
+		rc.pin = &rosterPin{ID: rc.r.ID, Applied: rc.r.Applied + len(rc.r.Rejected), Head: headPrefix(rc.r.Head), Joins: joins,
+			Rules: rosterRules, RulesAt: time.Now().Unix()}
 		rc.state, rc.problem = rosterActive, ""
 	case rc.pin.ID != rc.r.ID:
 		rc.state = rosterReplaced
@@ -387,6 +405,9 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 		rc.state, rc.problem = rosterActive, ""
 		rc.pin.Applied = rc.r.Applied + len(rc.r.Rejected)
 		rc.pin.Head = headPrefix(rc.r.Head)
+		if rc.pin.Rules < rosterRules {
+			rc.pin.Rules, rc.pin.RulesAt = rosterRules, time.Now().Unix()
+		}
 	}
 	// Someone whose message carried a head this app didn't have yet, which
 	// it has now: they weren't on a different list after all.
@@ -394,6 +415,14 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 		if rc.heads[h] {
 			delete(rc.forks, u)
 		}
+	}
+	// Heads seen while fetching failed: this fetch worked, so it decides.
+	for u, h := range rc.unsure {
+		if !rc.heads[h] && rc.forks[u] == "" {
+			rc.forks[u] = h
+			log.Printf("roster: WARNING: %s's message was sent with a member list this app has never seen", u)
+		}
+		delete(rc.unsure, u)
 	}
 	saveRosterPin(path, rc.scope, rc.pin)
 }
@@ -686,7 +715,7 @@ func (a *App) rosterNoteHead(user, head, createdAt string) {
 	}
 	rc := a.roster
 	rc.mu.Lock()
-	if rc.state != rosterActive || rc.r == nil || rc.heads[head] || !sentDuring(rc.r, createdAt) {
+	if rc.state != rosterActive || rc.r == nil || rc.heads[head] || !sentDuring(rc.r, createdAt) || !sentUnderRules(rc.pin, createdAt) {
 		rc.mu.Unlock()
 		return
 	}
@@ -694,7 +723,16 @@ func (a *App) rosterNoteHead(user, head, createdAt string) {
 	go func() {
 		rc.waitIdle()
 		rc.mu.Lock()
+		// A fetch that failed leaves the list where it was: the head may
+		// well be on the server, just not here yet — the next fetch decides.
 		unknown := rc.state == rosterActive && !rc.heads[head]
+		if unknown && rc.fetchBad {
+			if rc.unsure == nil {
+				rc.unsure = map[string]string{}
+			}
+			rc.unsure[user] = head
+			unknown = false
+		}
 		fresh := unknown && rc.forks[user] == ""
 		if unknown {
 			rc.forks[user] = head
@@ -719,6 +757,21 @@ func sentDuring(r *Roster, createdAt string) bool {
 		t, err = time.Parse("2006-01-02 15:04:05", createdAt)
 	}
 	return err != nil || t.Unix() > r.StartedAt+2*60
+}
+
+// sentUnderRules: whether a message sent at createdAt came after this app
+// moved to the current rules (rosterPin.RulesAt), allowing a couple of
+// minutes. Before, the sender's app (and this one) worked the head out
+// under older rules, so a head this app doesn't know proves nothing.
+func sentUnderRules(p *rosterPin, createdAt string) bool {
+	if p == nil || p.RulesAt == 0 || createdAt == "" {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, createdAt)
+	if err != nil {
+		t, err = time.Parse("2006-01-02 15:04:05", createdAt)
+	}
+	return err != nil || t.Unix() > p.RulesAt+2*60
 }
 
 func (rc *rosterClient) emit() {
@@ -781,6 +834,7 @@ type rosterInfo struct {
 	Proposals   []rosterProposalInfo `json:"proposals"`
 	Changes     []rosterChangeInfo   `json:"changes"`
 	Rejected    int                  `json:"rejected"`
+	RejectedWhy []string             `json:"rejected_why"` // "#n: why", for comparing with someone whose code differs
 	Forks       []string             `json:"forks"`
 	PendingJoin bool                 `json:"pending_join"`
 }
@@ -791,7 +845,7 @@ func (a *App) RosterInfo() rosterInfo {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	info := rosterInfo{State: rc.state, Problem: rc.problem, Me: rc.me, Members: []rosterMemberInfo{}, Access: []rosterAccessInfo{},
-		Proposals: []rosterProposalInfo{}, Changes: []rosterChangeInfo{}, Forks: []string{}, Approvers: []string{}}
+		Proposals: []rosterProposalInfo{}, Changes: []rosterChangeInfo{}, Forks: []string{}, Approvers: []string{}, RejectedWhy: []string{}}
 	for u := range rc.forks {
 		info.Forks = append(info.Forks, u)
 	}
@@ -803,6 +857,9 @@ func (a *App) RosterInfo() rosterInfo {
 	}
 	info.ID, info.Head, info.Owner, info.Policy = r.ID, headPrefix(r.Head), r.Owner, r.Policy
 	info.Approvers, info.Needed, info.Rejected = r.Approvers(), r.Needed(), len(r.Rejected)
+	for _, x := range r.Rejected {
+		info.RejectedWhy = append(info.RejectedWhy, fmt.Sprintf("#%d: %s", x.Index, x.Why))
+	}
 	named := map[string][]string{}
 	for _, b := range r.Boards() {
 		all, readers := r.Access(b)
