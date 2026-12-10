@@ -35,6 +35,7 @@ type ServerInfo struct {
 	Owner           string `json:"owner"`             // crowned member, "" if none
 	MaxUploadMB     *uint64 `json:"max_upload_mb"`    // largest file it takes (0: no limit; nil: an older server that doesn't say)
 	PQSigs          bool   `json:"pq_sigs"`           // it carries ML-DSA signatures (pqsign.go)
+	RequireJoinV2   bool   `json:"require_join_v2"`   // it refuses the old sign-in: its member list should be quantum-safe only (roster.go: opPQOnly)
 }
 
 type ChallengeResponse struct {

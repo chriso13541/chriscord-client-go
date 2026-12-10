@@ -39,10 +39,18 @@ package main
 // Wire format: each entry is {"body": "<JSON text>", "sigs": [{key, sig, pq}]}.
 // The body is kept as the exact text that was signed (no re-encoding), and
 // each signature is Ed25519 over "chriscord-roster-v1\x00" + body — and,
-// beside it, ML-DSA-65 over the same (pq, base64; pqsign.go). A signer
-// whose ML-DSA key this app has pinned only counts with both, from the
-// point in the list where that's required (checkedSigners). Signatures
-// aren't part of an entry's hash, so adding pq changes no list's heads.
+// beside it, ML-DSA-65 over the same (pq, base64; pqsign.go), with the
+// signer's ML-DSA key (pqk) and their identity key's signature over it
+// (pqb), so every app checks pq against the same key — the list's own
+// (checkedSigners). Signatures aren't part of an entry's hash, so adding
+// these changes no list's heads.
+//
+// Quantum-safe only (opPQOnly): once the approvers have put it in the
+// list, every signature on every later entry needs all three, checked —
+// an Ed25519 signature alone, which a quantum computer could forge, never
+// counts again. One way: nothing in the list turns it off. The owner's app
+// puts it in by itself on a server that refuses the old sign-in
+// (CHRISCORD_REQUIRE_JOIN_V2; roster_app.go: rosterWantStrict).
 
 import (
 	"crypto/ed25519"
@@ -142,6 +150,7 @@ const (
 	opInvite   = "invite"   // a new invite
 	opUninvite = "uninvite" // an invite stops working
 	opOwner    = "owner"    // the server is handed to Key
+	opPQOnly   = "pqonly"   // from here on, quantum-safe signatures only (quorum; one way)
 )
 
 // A join is signed by the person joining (By) and the invite's secret. Its
@@ -153,6 +162,13 @@ type RosterSig struct {
 	// PQ: the signer's ML-DSA-65 signature over the same message (base64;
 	// pqsign.go). Missing from older apps.
 	PQ string `json:"pq,omitempty"`
+	// PQKey: the signer's ML-DSA-65 public key (base64), and PQBind: their
+	// identity key's signature over it (pqIDBindMessage, hex) — the same
+	// pair their app publishes with its keys. Carried here so the list
+	// itself says which key PQ is checked against. Missing from apps from
+	// before quantum-safe-only lists.
+	PQKey  string `json:"pqk,omitempty"`
+	PQBind string `json:"pqb,omitempty"`
 }
 
 // RosterEntry is one entry as stored and sent.
@@ -228,7 +244,8 @@ func (e *RosterEntry) sign(priv ed25519.PrivateKey) {
 		}
 	}
 	msg := rosterMessage(e.Body)
-	e.Sigs = append(e.Sigs, RosterSig{Key: pub, Sig: hex.EncodeToString(ed25519.Sign(priv, msg)), PQ: pqSign64(priv, msg)})
+	sig, pqKey, pqBind := pqSigFields(priv, msg)
+	e.Sigs = append(e.Sigs, RosterSig{Key: pub, Sig: hex.EncodeToString(ed25519.Sign(priv, msg)), PQ: sig, PQKey: pqKey, PQBind: pqBind})
 }
 
 // rosterRules: the version of the rules below for whether an entry holds
@@ -239,24 +256,39 @@ func (e *RosterEntry) sign(priv ed25519.PrivateKey) {
 //	1: a signer whose ML-DSA key this app had pinned needed an ML-DSA
 //	   signature from where this app first checked the list (pqRosterFrom)
 //	2: only what the list itself says decides (checkedSigners)
-const rosterRules = 2
+//	3: signatures carry the signer's ML-DSA key (pqk, pqb); quantum-safe
+//	   only lists (opPQOnly)
+const rosterRules = 3
+
+// rosterRulesHeads: the newest rules that work an existing list out to a
+// different head (3 only adds what older entries don't have). A pin from
+// before them takes the head these rules give, once.
+const rosterRulesHeads = 2
 
 // checkedSigners is signers() with the quantum-safe half (pqsign.go).
 //
 // Whether an entry holds up must come out the same in every app that
 // checks it — the list's head is how apps tell they're shown the same list
 // — so it depends on the log alone, not on what this app has pinned or
-// when it first looked:
+// when it first looked.
 //
-//   - Once a signer has signed an entry in this list with ML-DSA as well
-//     (pqSeen: an ML-DSA signature was there), every later signature of
-//     theirs needs one too; without it, theirs doesn't count. Every app
-//     sees the same entries, so every app decides the same.
-//   - An ML-DSA signature that's there is checked against the signer's
-//     pinned ML-DSA key where this app has one. One that doesn't hold up
-//     was forged (or the key isn't theirs): their signature doesn't count
-//     here, and this app shows the list as different from anyone's who
-//     took it — which is what that warning is for.
+// An ML-DSA signature is checked against the signer's ML-DSA key as the
+// list has it: the one their signature carries (pqk, which their identity
+// key signed: pqb), or the one an earlier entry of theirs carried. A list
+// keeps one key per signer: a different one later doesn't count. Neither
+// there (an app from before pqk), this app checks against the key it has
+// pinned, if any, and otherwise can only see the signature is there. A key
+// that isn't the one this app pinned, or a signature that doesn't hold up,
+// was forged: theirs doesn't count here, and this app shows the list as
+// different from anyone's who took it — which is what that warning is for.
+//
+// Then:
+//   - strict (a quantum-safe-only list, or the entry that makes it one):
+//     a signature counts only with an ML-DSA one checked against the
+//     list's key for them. Ed25519 alone, or ML-DSA against nothing but a
+//     pin, doesn't.
+//   - otherwise: once a signer has signed an entry in this list with
+//     ML-DSA as well (pqSeen), every later signature of theirs needs one.
 //
 // Before rules 2, a signer whose key this app had pinned also needed one
 // from where this app first checked the list (pqRosterFrom). Apps pin keys
@@ -264,42 +296,68 @@ const rosterRules = 2
 // ML-DSA) went in on one app and not on another — the same account's
 // phone and desktop then showed different list codes.
 //
-// pq: who signed both ways (an ML-DSA signature there and, where this app
-// can check it, holding up).
-func (r *Roster) checkedSigners(e RosterEntry, _ string) (signers, pq map[string]bool) {
-	signers, pq = e.signers(), map[string]bool{}
+// pq: who signed both ways; keys: the ML-DSA key the list now has for
+// each (noted once the entry goes in).
+func (r *Roster) checkedSigners(e RosterEntry, strict bool) (signers, pq map[string]bool, keys map[string]string) {
+	signers, pq, keys = e.signers(), map[string]bool{}, map[string]string{}
 	if len(e.Sigs) > rosterMaxSigs {
-		return signers, pq
+		return signers, pq, keys
 	}
 	msg := rosterMessage(e.Body)
+	listed := map[string]bool{} // checked against a key the list has for them
 	for _, s := range e.Sigs {
 		k := strings.ToLower(s.Key)
 		if !signers[k] || s.PQ == "" {
 			continue
 		}
-		if pk, ok := pqIdentityOf(k); ok && !pqVerify64(pk, msg, s.PQ) {
+		known := r.pqKeys[k]
+		key := known
+		if s.PQKey != "" {
+			if known != "" && s.PQKey != known {
+				delete(signers, k) // not the key the list has for them
+				continue
+			}
+			if !pqKeyBound(k, s.PQKey, s.PQBind) || !pqPinnedIs(k, s.PQKey) {
+				delete(signers, k)
+				continue
+			}
+			key = s.PQKey
+		}
+		if key != "" {
+			if !pqVerifyWith(key, msg, s.PQ) {
+				delete(signers, k)
+				continue
+			}
+			listed[k] = true
+			keys[k] = key
+		} else if pk, ok := pqIdentityOf(k); ok && !pqVerify64(pk, msg, s.PQ) {
 			delete(signers, k)
 			continue
 		}
 		pq[k] = true
 	}
 	for k := range signers {
-		if r.pqSeen[k] && !pq[k] {
+		if (strict && !listed[k]) || (r.pqSeen[k] && !pq[k]) {
 			delete(signers, k)
 		}
 	}
-	return signers, pq
+	return signers, pq, keys
 }
 
-func (r *Roster) notePQ(pq map[string]bool) {
-	if len(pq) == 0 {
-		return
-	}
-	if r.pqSeen == nil {
+func (r *Roster) notePQ(pq map[string]bool, keys map[string]string) {
+	if len(pq) > 0 && r.pqSeen == nil {
 		r.pqSeen = map[string]bool{}
 	}
 	for k := range pq {
 		r.pqSeen[k] = true
+	}
+	if len(keys) > 0 && r.pqKeys == nil {
+		r.pqKeys = map[string]string{}
+	}
+	for k, v := range keys {
+		if r.pqKeys[k] == "" {
+			r.pqKeys[k] = v
+		}
 	}
 }
 
@@ -378,6 +436,12 @@ type Roster struct {
 	// pqSeen: signers who've signed an entry here with ML-DSA too
 	// (checkedSigners): from then on, theirs must always carry it.
 	pqSeen map[string]bool
+	// pqKeys: each signer's ML-DSA key as the list has it (base64; the
+	// first their signatures carried).
+	pqKeys map[string]string
+	// Strict: quantum-safe signatures only, from the entry that said so on
+	// (opPQOnly).
+	Strict bool
 }
 
 type RosterRejected struct {
@@ -580,7 +644,7 @@ func (r *Roster) start(e RosterEntry) error {
 	if op.V != rosterVersion || op.Op != opStart || op.Roster != "" || len(op.ID) != 32 || !validKeyHex(op.By) {
 		return errors.New("not a start")
 	}
-	signers, pq := r.checkedSigners(e, op.ID)
+	signers, pq, keys := r.checkedSigners(e, false)
 	if !signers[op.By] {
 		return errors.New("not signed by its owner")
 	}
@@ -624,7 +688,7 @@ func (r *Roster) start(e RosterEntry) error {
 		return errors.New("it needs more approvals than there are approvers")
 	}
 	r.StartedAt = op.At
-	r.notePQ(pq)
+	r.notePQ(pq, keys)
 	r.applied(e, op, map[string]bool{op.By: true})
 	return nil
 }
@@ -676,14 +740,14 @@ func (r *Roster) Apply(e RosterEntry) error {
 	if !validKeyHex(op.By) || !validName(op.Name) || len(op.Note) > 500 {
 		return errors.New("malformed")
 	}
-	signers, pq := r.checkedSigners(e, r.ID)
+	signers, pq, keys := r.checkedSigners(e, r.Strict || op.Op == opPQOnly)
 	if !signers[op.By] {
 		return errors.New("not signed by whoever proposed it (with both of their keys)")
 	}
 	if err := r.check(op, signers); err != nil {
 		return err
 	}
-	r.notePQ(pq)
+	r.notePQ(pq, keys)
 	r.seen[op.ID] = true
 	r.applied(e, op, signers)
 	return nil
@@ -880,6 +944,17 @@ func (r *Roster) check(op RosterOp, signers map[string]bool) error {
 		}
 		r.Owner = op.Key
 
+	case opPQOnly:
+		// Every signature on this entry was checked strictly already
+		// (Apply): the approvers who sign it are held to it themselves.
+		if r.Strict {
+			return errors.New("a repeat")
+		}
+		if err := needQuorum(); err != nil {
+			return err
+		}
+		r.Strict = true
+
 	default:
 		return fmt.Errorf("unknown change %q", op.Op)
 	}
@@ -954,7 +1029,7 @@ func (r *Roster) Consider(e RosterEntry) Approval {
 	if err != nil {
 		return Approval{Problem: err.Error()}
 	}
-	signers, _ := r.checkedSigners(e, r.ID)
+	signers, _, _ := r.checkedSigners(e, r.Strict || op.Op == opPQOnly)
 	a := Approval{Op: op, Approvals: r.approvals(signers), Needed: r.Needed()}
 	trial, err := r.copyAll()
 	if err != nil {
@@ -981,6 +1056,11 @@ func (r *Roster) copyAll() (*Roster, error) {
 	for k := range r.pqSeen {
 		c.pqSeen[k] = true
 	}
+	c.pqKeys = map[string]string{}
+	for k, v := range r.pqKeys {
+		c.pqKeys[k] = v
+	}
+	c.Strict = r.Strict
 	for b, a := range r.access {
 		s := &rosterAccessState{all: a.all, readers: map[string]bool{}}
 		for k := range a.readers {

@@ -15798,6 +15798,7 @@ function describeRosterOp(op,name){
     }
     case 'uninvite':return 'Revoke an invite';
     case 'owner':return `Hand the server to ${name(op.key)}`;
+    case 'pqonly':return 'Quantum-safe signatures only, from here on';
   }
   return op.op;
 }
@@ -15885,7 +15886,8 @@ async function renderRosterModal(fetchView){
     const waiting=info.proposals||[];
     const diffs=manager?rosterDifferences(info,view):[];
     html=`<div class="rl-status">${icon('verified_user')}<div><b>On.</b> Changes need ${esc(rosterApprovalText(info.policy))}.
-      <div class="rl-sub">List code <b>${esc(rosterCode(info.head))}</b> — everyone’s app should show the same.${info.rejected?` ${info.rejected} entr${info.rejected===1?'y':'ies'} the server stored didn’t check out and ${info.rejected===1?'was':'were'} ignored.`:''}${(info.rejected_why||[]).length?`<details class="rl-sub"><summary>Which, and why</summary>${info.rejected_why.map(w=>`<div>${esc(w)}</div>`).join('')}</details>`:''}</div></div></div>
+      <div class="rl-sub">List code <b>${esc(rosterCode(info.head))}</b> — everyone’s app should show the same.${info.rejected?` ${info.rejected} entr${info.rejected===1?'y':'ies'} the server stored didn’t check out and ${info.rejected===1?'was':'were'} ignored.`:''}${(info.rejected_why||[]).length?`<details class="rl-sub"><summary>Which, and why</summary>${info.rejected_why.map(w=>`<div>${esc(w)}</div>`).join('')}</details>`:''}
+      <div class="rl-sub">${info.strict?`${icon('verified')} Quantum-safe signatures only: a change counts only signed with both keys.`:`Ed25519-only signatures from apps that haven’t signed both ways here still count.${approver&&!waiting.some(p=>{try{return (typeof p.op==='string'?JSON.parse(p.op):p.op).op==='pqonly';}catch{return false;}})?` <button class="settings-secondary-btn" id="rl-pqonly">${icon('verified')}Require quantum-safe signatures</button>`:''}`}</div></div></div>
       ${info.forks.length?`<div class="rl-warn">${icon('gpp_maybe')}<div><b>${info.forks.map(esc).join(', ')} ${info.forks.length===1?'is':'are'} being shown a different member list.</b> Their messages were sent with a list your app has never had. The server may be showing people different lists — compare list codes with them. An app on an older version works some entries out differently too: check everyone (and each of your own devices) is up to date.</div></div>`:''}
       <div class="settings-label">Waiting for approval</div>
       ${waiting.length?waiting.map(p=>{
@@ -15932,6 +15934,10 @@ async function renderRosterModal(fetchView){
       if(!confirm('Turn this change down? Once it can’t get the approvals it needs, it’s cleared away.'))return;
       act(()=>window.go.main.App.RosterReject(el.dataset.id),e.currentTarget);
     });
+  });
+  body.querySelector('#rl-pqonly')?.addEventListener('click',e=>{
+    if(!confirm('From then on, every change to the member list has to be signed with quantum-safe signatures too — apps from before that can’t make changes here any more. This can’t be turned off. Go ahead?'))return;
+    act(()=>window.go.main.App.RosterPropose(JSON.stringify({op:'pqonly'})),e.currentTarget);
   });
   const diffs=info.state==='active'&&manager?rosterDifferences(info,view):[];
   body.querySelectorAll('[data-diff]').forEach(b=>b.addEventListener('click',()=>act(()=>window.go.main.App.RosterPropose(JSON.stringify(diffs[+b.dataset.diff].op)),b)));

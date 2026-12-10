@@ -87,10 +87,15 @@ type rosterClient struct {
 	forks     map[string]string // member → the unknown head their message carried (a different list?)
 	fetchBad  bool              // the last fetch failed: an unknown head proves nothing yet
 	unsure    map[string]string // member → a head seen while fetching failed (decided by the next fetch)
-	refreshT  *time.Timer
-	loading   bool
-	again     bool
-	idle      *sync.Cond // signalled when a refresh (and any it owed) has finished
+	// wantStrict: the server refuses the old sign-in (its /api/info:
+	// require_join_v2), so its list should take quantum-safe signatures
+	// only — the owner's app proposes that once (rosterWantStrict).
+	wantStrict  bool
+	strictAsked string // the list (scope) it was proposed for this session
+	refreshT    *time.Timer
+	loading     bool
+	again       bool
+	idle        *sync.Cond // signalled when a refresh (and any it owed) has finished
 }
 
 func newRosterClient(a *App) *rosterClient {
@@ -311,7 +316,11 @@ func (rc *rosterClient) refreshOnce() {
 	rc.fetchBad = false
 	rc.integrateLocked(all, after)
 	pending := rc.pendingJoinsLocked()
+	strict := rc.strictDueLocked()
 	rc.mu.Unlock()
+	if strict {
+		go rc.proposeStrict()
+	}
 	for _, seed := range pending {
 		rc.tryJoin(seed)
 	}
@@ -320,6 +329,45 @@ func (rc *rosterClient) refreshOnce() {
 		rc.app.e2ee.rosterChanged() // and who may hear this app's call (e2ee.go)
 	}
 	rc.emit()
+}
+
+// rosterWantStrict: whether the server just connected to refuses the old
+// sign-in (CHRISCORD_REQUIRE_JOIN_V2). Only ever makes things stricter: a
+// server that doesn't say so changes nothing, and once the list is
+// quantum-safe only, that's signed into it and no server can undo it.
+func (a *App) rosterWantStrict(on bool) {
+	if a == nil || a.roster == nil {
+		return
+	}
+	a.roster.mu.Lock()
+	a.roster.wantStrict = on
+	a.roster.mu.Unlock()
+}
+
+// strictDueLocked: the owner's app, on a server that wants it, with a list
+// that isn't quantum-safe only yet and no such change already waiting —
+// time to propose it (once per list per session).
+func (rc *rosterClient) strictDueLocked() bool {
+	if !rc.wantStrict || rc.state != rosterActive || rc.r == nil || rc.r.Strict || rc.me != rc.r.Owner || rc.strictAsked == rc.scope {
+		return false
+	}
+	for _, p := range rc.proposals {
+		if op, err := p.Entry.op(); err == nil && op.Op == opPQOnly {
+			return false
+		}
+	}
+	rc.strictAsked = rc.scope
+	return true
+}
+
+func (rc *rosterClient) proposeStrict() {
+	op := `{"op":"pqonly","note":"This server refuses the old sign-in, so its member list takes quantum-safe signatures only from here on."}`
+	switch res, err := rc.app.RosterPropose(op); {
+	case err != nil:
+		log.Printf("roster: making the list quantum-safe only: %v", err)
+	default:
+		log.Printf("roster: making the list quantum-safe only: %s", res)
+	}
 }
 
 // integrateLocked works newly fetched entries into the list.
@@ -360,7 +408,7 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 			case rc.pin.Applied > len(rc.entries):
 				why = fmt.Sprintf("is missing changes this app has already seen (it has %d, this app had %d) — it was rolled back, or is hiding some", len(rc.entries), rc.pin.Applied)
 			case rc.pin.Head != "" && headPrefix(r.Head) != rc.pin.Head:
-				if rc.pin.Rules < rosterRules {
+				if rc.pin.Rules < rosterRulesHeads {
 					// Worked out under older rules, which could differ from
 					// app to app (roster.go: checkedSigners): no sign of
 					// tampering. The entry count above still has to hold.
@@ -406,7 +454,10 @@ func (rc *rosterClient) integrateLocked(fresh []RosterEntry, lastSeq int64) {
 		rc.pin.Applied = rc.r.Applied + len(rc.r.Rejected)
 		rc.pin.Head = headPrefix(rc.r.Head)
 		if rc.pin.Rules < rosterRules {
-			rc.pin.Rules, rc.pin.RulesAt = rosterRules, time.Now().Unix()
+			if rc.pin.Rules < rosterRulesHeads {
+				rc.pin.RulesAt = time.Now().Unix()
+			}
+			rc.pin.Rules = rosterRules
 		}
 	}
 	// Someone whose message carried a head this app didn't have yet, which
@@ -836,6 +887,7 @@ type rosterInfo struct {
 	Rejected    int                  `json:"rejected"`
 	RejectedWhy []string             `json:"rejected_why"` // "#n: why", for comparing with someone whose code differs
 	Forks       []string             `json:"forks"`
+	Strict      bool                 `json:"strict"` // quantum-safe signatures only (opPQOnly)
 	PendingJoin bool                 `json:"pending_join"`
 }
 
@@ -855,7 +907,7 @@ func (a *App) RosterInfo() rosterInfo {
 	if r == nil {
 		return info
 	}
-	info.ID, info.Head, info.Owner, info.Policy = r.ID, headPrefix(r.Head), r.Owner, r.Policy
+	info.ID, info.Head, info.Owner, info.Policy, info.Strict = r.ID, headPrefix(r.Head), r.Owner, r.Policy, r.Strict
 	info.Approvers, info.Needed, info.Rejected = r.Approvers(), r.Needed(), len(r.Rejected)
 	for _, x := range r.Rejected {
 		info.RejectedWhy = append(info.RejectedWhy, fmt.Sprintf("#%d: %s", x.Index, x.Why))

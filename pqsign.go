@@ -144,6 +144,63 @@ func pqVerify64(pk *mldsa65.PublicKey, msg []byte, sig64 string) bool {
 	return err == nil && pqVerify(pk, msg, sig)
 }
 
+// ── Member list signatures ────────────────────────────────────────────────────
+
+// pqSigFields is what a member list signature carries beside Ed25519
+// (roster.go: RosterSig): priv's ML-DSA signature over msg, its ML-DSA
+// public key and priv's signature over that key (pqIDBindMessage — the
+// same binding the app publishes with its keys). Empty if it can't.
+func pqSigFields(priv ed25519.PrivateKey, msg []byte) (sig, pub, bind string) {
+	sk, err := pqSigKey(priv)
+	if err != nil {
+		return "", "", ""
+	}
+	sig = pqSign64(priv, msg)
+	if sig == "" {
+		return "", "", ""
+	}
+	pk := sk.Public().(*mldsa65.PublicKey).Bytes()
+	edPub := priv.Public().(ed25519.PublicKey)
+	return sig, base64.StdEncoding.EncodeToString(pk), hex.EncodeToString(ed25519.Sign(priv, pqIDBindMessage(edPub, pk)))
+}
+
+// pqKeyBound: whether pub64 is an ML-DSA key edHex's identity key signed
+// as its own (bindHex).
+func pqKeyBound(edHex, pub64, bindHex string) bool {
+	edPub, err1 := hex.DecodeString(edHex)
+	pk, err2 := base64.StdEncoding.DecodeString(pub64)
+	bind, err3 := hex.DecodeString(bindHex)
+	if err1 != nil || err2 != nil || err3 != nil || len(edPub) != ed25519.PublicKeySize || len(pk) != mldsa65.PublicKeySize {
+		return false
+	}
+	var k mldsa65.PublicKey
+	return k.UnmarshalBinary(pk) == nil && ed25519.Verify(edPub, pqIDBindMessage(edPub, pk), bind)
+}
+
+// pqPinnedIs: whether pub64 is the ML-DSA key pinned for edHex — true if
+// none is pinned. A different one means someone's passing off a key of
+// their own as edHex's.
+func pqPinnedIs(edHex, pub64 string) bool {
+	pqIDMu.Lock()
+	loadPQIDsLocked()
+	b, ok := pqIDs[strings.ToLower(edHex)]
+	pqIDMu.Unlock()
+	return !ok || base64.StdEncoding.EncodeToString(b) == pub64
+}
+
+// pqVerifyWith checks sig64 over msg against the ML-DSA key pub64.
+func pqVerifyWith(pub64 string, msg []byte, sig64 string) bool {
+	b, err := base64.StdEncoding.DecodeString(pub64)
+	if err != nil {
+		return false
+	}
+	var pk mldsa65.PublicKey
+	if pk.UnmarshalBinary(b) != nil {
+		return false
+	}
+	return pqVerify64(&pk, msg, sig64)
+}
+
 // ── What gets signed ──────────────────────────────────────────────────────────
 
 // pqIDBindMessage is what the Ed25519 identity key signs to say "this

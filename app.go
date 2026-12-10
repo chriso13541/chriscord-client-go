@@ -1143,9 +1143,10 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	encPresence.Store(joinResp.EncryptedPresence)
 
 	displayName := domain
-	says := false
-	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs }
+	says, joinV2 := false, false
+	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs; joinV2 = info.RequireJoinV2 }
 	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
+	a.rosterWantStrict(joinV2) // and whether its member list should be quantum-safe only (roster_app.go)
 	customName := ""
 	for _, s := range a.servers {
 		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself
