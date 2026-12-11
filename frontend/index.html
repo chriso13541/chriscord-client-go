@@ -167,6 +167,12 @@ body.dragging-server, body.dragging-server * { cursor:grabbing !important; user-
 #server-rail .rail-item:hover::before { height:40%; }
 #server-rail .rail-item.active::before { height:80%; }
 #server-rail .rail-item.busy .server-icon { opacity:.5; }
+#server-rail .rail-item.dragging { position:fixed; z-index:60; pointer-events:none; width:var(--rail-w); transition:none; }
+#server-rail .rail-item.dragging .server-icon { box-shadow:0 8px 24px rgba(0,0,0,.5); transform:scale(1.08); border-radius:30%; }
+#server-rail .rail-item.dragging::before { height:0; }
+#server-rail .rail-item.dropping { transition:top .16s cubic-bezier(.22,1,.36,1); }
+#server-rail .rail-item.dropping .server-icon { transform:none; box-shadow:none; transition:transform .16s, box-shadow .16s; }
+#server-rail .rail-slot { width:var(--rail-icon); height:var(--rail-icon); flex-shrink:0; border:2px dashed var(--border); border-radius:30%; box-sizing:border-box; }
 #server-rail .rail-call { position:absolute; right:-4px; top:-4px; width:18px; height:18px; border-radius:50%; background:var(--green); border:2px solid var(--bg-darkest); display:flex; align-items:center; justify-content:center; color:#fff; pointer-events:none; }
 #server-rail .rail-call .ic { width:11px; height:11px; }
 #server-rail .rail-sep { width:50%; height:2px; border-radius:1px; background:var(--border); flex-shrink:0; }
@@ -5156,7 +5162,9 @@ function renderServerRail(){
     item.title=shown+(callIsAwayOn(s.domain)?' \u2014 your call':'');
     item.innerHTML=`<span class="rail-icon"><div class="server-icon" data-icon-domain="${esc(s.domain)}" style="background-color:${avatarColour(s.domain)}">${esc(shown[0].toUpperCase())}</div>`
       +(callIsAwayOn(s.domain)?`<span class="rail-call">${icon('volume_up')}</span>`:'')+'</span>';
-    item.addEventListener('click',()=>railOpen(s));
+    item.dataset.domain=s.domain;
+    item.addEventListener('click',()=>{if(railDragEnded){railDragEnded=false;return;}railOpen(s);});
+    item.addEventListener('pointerdown',e=>startRailDrag(e,item));
     rail.appendChild(item);
     applyServerIcon(item.querySelector('.server-icon'),s.domain);
   }
@@ -5165,6 +5173,64 @@ function renderServerRail(){
   add.addEventListener('click',()=>openAddModal());
   rail.appendChild(add);
 }
+// ── Reordering the rail: drag a server up or down ──
+// Same as the server list's cards: past a few pixels the icon lifts and
+// follows the pointer, a dashed slot shows where it'll land, the others
+// glide out of the way, and letting go saves the order (the server list
+// and the rail share it).
+let railDrag=null,railDragEnded=false;
+function startRailDrag(e,item){
+  if(e.button!==0||railBusy)return;
+  const z=uiScale(),r=item.getBoundingClientRect();
+  railDrag={item,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,rect:r,z,active:false,slot:null};
+  item.setPointerCapture(e.pointerId);
+  item.addEventListener('pointermove',onRailDragMove);
+  item.addEventListener('pointerup',endRailDrag);
+  item.addEventListener('pointercancel',endRailDrag);
+}
+function onRailDragMove(e){
+  const d=railDrag;if(!d||e.pointerId!==d.pointerId)return;
+  const dy=e.clientY-d.startY;
+  if(!d.active){
+    if(Math.abs(dy)<SERVER_DRAG_THRESHOLD&&Math.abs(e.clientX-d.startX)<SERVER_DRAG_THRESHOLD)return;
+    d.active=true;
+    const slot=document.createElement('div');slot.className='rail-slot';
+    const wrap=document.createElement('div');wrap.className='rail-item rail-slot-wrap';wrap.appendChild(slot);
+    d.item.parentNode.insertBefore(wrap,d.item);d.slot=wrap;
+    Object.assign(d.item.style,{left:d.rect.left/d.z+'px',top:d.rect.top/d.z+'px'});
+    d.item.classList.add('dragging');document.body.classList.add('dragging-server');
+  }
+  d.item.style.top=(d.rect.top+dy)/d.z+'px';
+  // Before the first server whose middle is below the dragged one's.
+  const list=d.slot.parentNode,mid=d.rect.top+dy+d.rect.height/2;
+  const others=[...list.querySelectorAll(':scope > .rail-item')].filter(el=>el!==d.item&&el!==d.slot);
+  const next=others.find(el=>{const r=el.getBoundingClientRect();return mid<r.top+r.height/2;})||list.querySelector(':scope > .rail-sep');
+  if(next!==d.slot.nextElementSibling)flipMove(list,()=>list.insertBefore(d.slot,next));
+}
+async function endRailDrag(e){
+  const d=railDrag;if(!d||e.pointerId!==d.pointerId)return;
+  railDrag=null;
+  d.item.removeEventListener('pointermove',onRailDragMove);
+  d.item.removeEventListener('pointerup',endRailDrag);
+  d.item.removeEventListener('pointercancel',endRailDrag);
+  if(!d.active)return; // just a click
+  railDragEnded=true; // the click that follows a drag doesn't open the server
+  setTimeout(()=>{railDragEnded=false;},0);
+  const target=d.slot.getBoundingClientRect();
+  d.item.classList.add('dropping');
+  d.item.style.top=target.top/d.z+'px';
+  await new Promise(r=>setTimeout(r,170));
+  d.slot.replaceWith(d.item);
+  d.item.classList.remove('dragging','dropping');d.item.style.cssText='';
+  document.body.classList.remove('dragging-server');
+  const order=[...document.querySelectorAll('#rail-scroll > .rail-item')].map(el=>el.dataset.domain).filter(Boolean);
+  if(order.join('\n')!==(state.servers||[]).map(s=>s.domain).join('\n')){
+    try{state.servers=await window.go.main.App.ReorderServers(order);}
+    catch(err){toast('Could not save the new order: '+err,true);}
+    renderServers(); // the server list too (it redraws the rail)
+  }
+}
+
 // Collapsed: a thin strip; clicking it (or its arrow) opens it again.
 function setRailCollapsed(on){
   const rail=document.getElementById('server-rail');if(!rail)return;
