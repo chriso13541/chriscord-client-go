@@ -11,7 +11,7 @@
   --border:#2e3248; --accent:#7289da; --accent-dim:#4e5d94;
   --green:#43b581; --red:#f04747; --red-light:#f47373; --yellow:#faa61a;
   --text:#dcddde; --text-muted:#72767d; --text-strong:#ffffff;
-  --sidebar-w:330px; --members-w:200px;
+  --sidebar-w:330px; --members-w:200px; --rail-w:56px;
 }
 html { height:100%; background:var(--bg-darkest); }
 /* OpenMoji as a color font, limited to emoji code points, listed first:
@@ -149,21 +149,34 @@ body.dragging-server, body.dragging-server * { cursor:grabbing !important; user-
 #screen-chat { display:flex; height:100%; }
 
 /* Server rail (far left): every saved server, the one on screen lit up,
-   a speaker on the one your call's on when you're looking at another. */
-#server-rail { width:68px; flex-shrink:0; background:var(--bg-darkest); border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 0; overflow-y:auto; overflow-x:hidden; scrollbar-width:none; }
-#server-rail::-webkit-scrollbar { display:none; }
-#server-rail .rail-item { position:relative; width:68px; display:flex; justify-content:center; }
-#server-rail .rail-item .server-icon { cursor:pointer; transition:border-radius .15s; font-size:1.1rem; }
-#server-rail .rail-item:hover .server-icon, #server-rail .rail-item.active .server-icon { border-radius:14px; }
+   a speaker on the one your call's on when you're looking at another.
+   Resizable (its right edge) and collapsible (the arrow at its top): the
+   icons scale with its width. Collapsed, it's a thin strip that opens it. */
+#server-rail { --rail-icon:calc(var(--rail-w) - 16px); width:var(--rail-w); flex-shrink:0; position:relative; background:var(--bg-darkest); border-right:1px solid var(--border); display:flex; flex-direction:column; }
+#server-rail .rail-scroll { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; gap:8px; padding:6px 0 10px; overflow-y:auto; overflow-x:hidden; scrollbar-width:none; }
+#server-rail .rail-scroll::-webkit-scrollbar { display:none; }
+#server-rail > .resize-handle { right:-4px; }
+#server-rail .rail-toggle { flex-shrink:0; height:24px; margin:6px auto 0; width:calc(100% - 12px); border:none; border-radius:6px; background:none; color:var(--text-muted); cursor:pointer; display:flex; align-items:center; justify-content:center; }
+#server-rail .rail-toggle:hover { background:var(--bg-light); color:var(--text); }
+#server-rail .rail-toggle .ic { width:18px; height:18px; transform:rotate(180deg); }
+#server-rail .rail-item { position:relative; width:100%; display:flex; justify-content:center; flex-shrink:0; }
+#server-rail .rail-icon { position:relative; }
+#server-rail .rail-item .server-icon { width:var(--rail-icon); height:var(--rail-icon); font-size:calc(var(--rail-icon) * .4); cursor:pointer; transition:border-radius .15s; }
+#server-rail .rail-item:hover .server-icon, #server-rail .rail-item.active .server-icon { border-radius:30%; }
 #server-rail .rail-item::before { content:''; position:absolute; left:0; top:50%; width:4px; height:0; border-radius:0 4px 4px 0; background:var(--text-strong); transform:translateY(-50%); transition:height .15s; }
-#server-rail .rail-item:hover::before { height:18px; }
-#server-rail .rail-item.active::before { height:36px; }
+#server-rail .rail-item:hover::before { height:40%; }
+#server-rail .rail-item.active::before { height:80%; }
 #server-rail .rail-item.busy .server-icon { opacity:.5; }
-#server-rail .rail-call { position:absolute; right:8px; top:-2px; width:18px; height:18px; border-radius:50%; background:var(--green); border:2px solid var(--bg-darkest); display:flex; align-items:center; justify-content:center; color:#fff; pointer-events:none; }
+#server-rail .rail-call { position:absolute; right:-4px; top:-4px; width:18px; height:18px; border-radius:50%; background:var(--green); border:2px solid var(--bg-darkest); display:flex; align-items:center; justify-content:center; color:#fff; pointer-events:none; }
 #server-rail .rail-call .ic { width:11px; height:11px; }
-#server-rail .rail-sep { width:32px; height:2px; border-radius:1px; background:var(--border); flex-shrink:0; }
-#server-rail .rail-add { width:44px; height:44px; border-radius:50%; border:none; background:var(--bg-mid); color:var(--green); cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:border-radius .15s, background .15s; }
-#server-rail .rail-add:hover { border-radius:14px; background:var(--green); color:#fff; }
+#server-rail .rail-sep { width:50%; height:2px; border-radius:1px; background:var(--border); flex-shrink:0; }
+#server-rail .rail-add { width:var(--rail-icon); height:var(--rail-icon); border-radius:50%; border:none; background:var(--bg-mid); color:var(--green); cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:border-radius .15s, background .15s; }
+#server-rail .rail-add:hover { border-radius:30%; background:var(--green); color:#fff; }
+#server-rail.collapsed { width:14px; cursor:pointer; }
+#server-rail.collapsed:hover { background:var(--bg-mid); }
+#server-rail.collapsed .rail-scroll, #server-rail.collapsed > .resize-handle { display:none; }
+#server-rail.collapsed .rail-toggle { width:14px; margin:6px 0 0; padding:0; }
+#server-rail.collapsed .rail-toggle .ic { transform:none; width:14px; height:14px; }
 
 /* Sidebar */
 #sidebar { width:var(--sidebar-w); background:var(--bg-dark); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; position:relative; }
@@ -2563,7 +2576,11 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
 </div>
 
 <div id="screen-chat" class="hidden">
-  <nav id="server-rail" aria-label="Servers"></nav>
+  <nav id="server-rail" aria-label="Servers">
+    <button type="button" class="rail-toggle" id="rail-toggle" title="Hide the server list"><svg class="ic" aria-hidden="true"><use href="#ic-chevron_right"/></svg></button>
+    <div class="rail-scroll" id="rail-scroll"></div>
+    <div class="resize-handle" id="rail-resize" title="Drag to resize · double-click to reset"></div>
+  </nav>
   <div id="sidebar">
     <div class="resize-handle" id="sidebar-resize" title="Drag to resize · double-click to reset"></div>
     <div id="sidebar-header">
@@ -5129,7 +5146,7 @@ async function doConnect(domain,serverKey,inviteCode=''){
 // speaker badge marks its server); clicking that one takes you back.
 let railBusy=null;
 function renderServerRail(){
-  const rail=document.getElementById('server-rail');if(!rail)return;
+  const rail=document.getElementById('rail-scroll');if(!rail)return;
   rail.innerHTML='';
   for(const s of state.servers||[]){
     const shown=s.custom_name||s.display_name||s.domain;
@@ -5137,8 +5154,8 @@ function renderServerRail(){
     const here=bareDomain(s.domain)===bareDomain(state.domain)&&!!state.domain;
     item.className='rail-item'+(here?' active':'')+(railBusy&&bareDomain(railBusy)===bareDomain(s.domain)?' busy':'');
     item.title=shown+(callIsAwayOn(s.domain)?' \u2014 your call':'');
-    item.innerHTML=`<div class="server-icon" data-icon-domain="${esc(s.domain)}" style="background-color:${avatarColour(s.domain)}">${esc(shown[0].toUpperCase())}</div>`
-      +(callIsAwayOn(s.domain)?`<span class="rail-call">${icon('volume_up')}</span>`:'');
+    item.innerHTML=`<span class="rail-icon"><div class="server-icon" data-icon-domain="${esc(s.domain)}" style="background-color:${avatarColour(s.domain)}">${esc(shown[0].toUpperCase())}</div>`
+      +(callIsAwayOn(s.domain)?`<span class="rail-call">${icon('volume_up')}</span>`:'')+'</span>';
     item.addEventListener('click',()=>railOpen(s));
     rail.appendChild(item);
     applyServerIcon(item.querySelector('.server-icon'),s.domain);
@@ -5147,6 +5164,23 @@ function renderServerRail(){
   const add=document.createElement('button');add.className='rail-add';add.title='Add a server';add.innerHTML=icon('add');
   add.addEventListener('click',()=>openAddModal());
   rail.appendChild(add);
+}
+// Collapsed: a thin strip; clicking it (or its arrow) opens it again.
+function setRailCollapsed(on){
+  const rail=document.getElementById('server-rail');if(!rail)return;
+  rail.classList.toggle('collapsed',on);
+  const t=document.getElementById('rail-toggle');
+  t.title=on?'Show the server list':'Hide the server list';
+  try{on?localStorage.setItem('railCollapsed','1'):localStorage.removeItem('railCollapsed');}catch{}
+  // Its width changed: the other panels may have room again.
+  window.dispatchEvent(new Event('resize'));
+}
+function initServerRail(){
+  const rail=document.getElementById('server-rail');if(!rail)return;
+  let saved=false;try{saved=localStorage.getItem('railCollapsed')==='1';}catch{}
+  setRailCollapsed(saved);
+  document.getElementById('rail-toggle').addEventListener('click',e=>{e.stopPropagation();setRailCollapsed(!rail.classList.contains('collapsed'));});
+  rail.addEventListener('click',()=>{if(rail.classList.contains('collapsed'))setRailCollapsed(false);});
 }
 async function railOpen(s){
   if(railBusy)return;
@@ -14566,6 +14600,7 @@ function setTitlebarLocation(text){
 // keeps at least CHAT_MIN_W of room. Widths are remembered; double-click a
 // handle to go back to the default.
 const PANELS={
+  rail:{varName:'--rail-w',key:'railWidth',def:56,min:44,max:84,edge:'right'},
   sidebar:{varName:'--sidebar-w',key:'sidebarWidth',def:330,min:220,max:520,edge:'right'},
   members:{varName:'--members-w',key:'membersWidth',def:200,min:160,max:420,edge:'left'},
 };
@@ -14574,7 +14609,13 @@ const panelWidth=name=>parseFloat(getComputedStyle(document.documentElement).get
 function setPanelWidth(name,w,save=true){
   const p=PANELS[name];
   // Never squeeze the chat below its minimum (in CSS px — the zoom divides out).
-  const other=name==='sidebar'?(document.getElementById('members-panel').classList.contains('collapsed')?0:panelWidth('members')):panelWidth('sidebar');
+  // Everything else beside the chat, as it's showing now.
+  const shown={
+    rail:document.getElementById('server-rail')?.classList.contains('collapsed')?14:panelWidth('rail'),
+    sidebar:panelWidth('sidebar'),
+    members:document.getElementById('members-panel').classList.contains('collapsed')?0:panelWidth('members'),
+  };
+  const other=Object.entries(shown).filter(([n])=>n!==name).reduce((t,[,v])=>t+v,0);
   const room=document.documentElement.clientWidth/uiScale()-other-CHAT_MIN_W;
   w=Math.round(Math.max(p.min,Math.min(p.max,room,w)));
   document.documentElement.style.setProperty(p.varName,w+'px');
@@ -14584,7 +14625,7 @@ function initPanelResize(){
   for(const [name,p] of Object.entries(PANELS)){
     const saved=parseFloat(localStorage.getItem(p.key));
     if(saved)setPanelWidth(name,saved,false);
-    const handle=document.getElementById(name==='sidebar'?'sidebar-resize':'members-resize');
+    const handle=document.getElementById(name+'-resize');
     handle.addEventListener('pointerdown',e=>{
       if(e.button!==0)return;
       e.preventDefault();handle.setPointerCapture(e.pointerId);
@@ -16884,6 +16925,7 @@ function init(){
   initReplies();
   initVideoConvert();
   initChatPinning();
+  initServerRail();
   initPanelResize();
   initSpellcheck();
   initTitlebar();
