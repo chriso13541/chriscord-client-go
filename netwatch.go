@@ -121,6 +121,7 @@ func (a *App) startNetWatcher() {
 			netMu.Unlock()
 			dropPooledConnections()
 			a.probeConnection()
+			a.probeLink() // and a call on another server's (calllink.go)
 			if a.ctx != nil {
 				wailsruntime.EventsEmit(a.ctx, "net:changed")
 			}

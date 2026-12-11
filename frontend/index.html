@@ -148,6 +148,23 @@ body.dragging-server, body.dragging-server * { cursor:grabbing !important; user-
 /* CHAT SCREEN */
 #screen-chat { display:flex; height:100%; }
 
+/* Server rail (far left): every saved server, the one on screen lit up,
+   a speaker on the one your call's on when you're looking at another. */
+#server-rail { width:68px; flex-shrink:0; background:var(--bg-darkest); border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 0; overflow-y:auto; overflow-x:hidden; scrollbar-width:none; }
+#server-rail::-webkit-scrollbar { display:none; }
+#server-rail .rail-item { position:relative; width:68px; display:flex; justify-content:center; }
+#server-rail .rail-item .server-icon { cursor:pointer; transition:border-radius .15s; font-size:1.1rem; }
+#server-rail .rail-item:hover .server-icon, #server-rail .rail-item.active .server-icon { border-radius:14px; }
+#server-rail .rail-item::before { content:''; position:absolute; left:0; top:50%; width:4px; height:0; border-radius:0 4px 4px 0; background:var(--text-strong); transform:translateY(-50%); transition:height .15s; }
+#server-rail .rail-item:hover::before { height:18px; }
+#server-rail .rail-item.active::before { height:36px; }
+#server-rail .rail-item.busy .server-icon { opacity:.5; }
+#server-rail .rail-call { position:absolute; right:8px; top:-2px; width:18px; height:18px; border-radius:50%; background:var(--green); border:2px solid var(--bg-darkest); display:flex; align-items:center; justify-content:center; color:#fff; pointer-events:none; }
+#server-rail .rail-call .ic { width:11px; height:11px; }
+#server-rail .rail-sep { width:32px; height:2px; border-radius:1px; background:var(--border); flex-shrink:0; }
+#server-rail .rail-add { width:44px; height:44px; border-radius:50%; border:none; background:var(--bg-mid); color:var(--green); cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:border-radius .15s, background .15s; }
+#server-rail .rail-add:hover { border-radius:14px; background:var(--green); color:#fff; }
+
 /* Sidebar */
 #sidebar { width:var(--sidebar-w); background:var(--bg-dark); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; position:relative; }
 /* Drag handles for resizing the channel list and the member list. A thin
@@ -2546,6 +2563,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
 </div>
 
 <div id="screen-chat" class="hidden">
+  <nav id="server-rail" aria-label="Servers"></nav>
   <div id="sidebar">
     <div class="resize-handle" id="sidebar-resize" title="Drag to resize · double-click to reset"></div>
     <div id="sidebar-header">
@@ -4203,7 +4221,7 @@ function voiceSoundsFor(prev,next,prevDropped={},nextDropped={}){
   const here=state.voiceHere;
   if(!here)return;
   // Someone who dropped is still "in the call" until they time out.
-  const who=(ch,dr)=>new Set([...(ch[here]||[]),...(dr[here]||[])].filter(u=>u!==state.username));
+  const who=(ch,dr)=>new Set([...(ch[here]||[]),...(dr[here]||[])].filter(u=>u!==callMe()));
   const a=who(prev||{},prevDropped||{}),b=who(next||{},nextDropped||{});
   if([...b].some(u=>!a.has(u)))playSound('join');
   else if([...a].some(u=>!b.has(u)))playSound('leave');
@@ -4508,6 +4526,7 @@ function renderServers(){
     applyServerIcon(card.querySelector('.server-icon'),s.domain);
   });
   state.servers.forEach(s=>refreshServerIcon(s.domain)); // check each for a new/changed/removed icon
+  renderServerRail();
 }
 
 // ── SERVER LIST: DRAG TO REORDER ─────────────────────────────────
@@ -4848,6 +4867,83 @@ const voiceSnapshotWaiters=[];
 // the call bar, sounds, speaking rings and rejoining. If you're listed in
 // a channel but voiceHere is null, you're in the call on another device.
 state.voiceHere=null;
+// ── A call on another server ──
+// Picking another server on the rail during a call keeps the call: its
+// connection stays open (calllink.go) while the new server's on screen,
+// the way your call carries on on one device while another looks around.
+// state.callAway is that call while its server's off screen:
+// {domain, serverName, boardId, boardName, payload} — payload is its
+// server's last voice_state ("call:state"). The page's voice lists
+// (voiceChannels and the rest) are the server on screen's with the call's
+// channel added (mergedVoice), so everything that follows your call —
+// the bar, sounds, the video stage, rejoining its streams — still works.
+// Channel ids are unique across servers, so the two never collide.
+state.callAway=null;
+let lastViewVoice=null; // the server on screen's own last voice_state
+function mergedVoice(){
+  const v=lastViewVoice||{},away=state.callAway,c=away?.payload;
+  if(!away||!c)return v;
+  const b=away.boardId,only=o=>o&&o[b]?{[b]:o[b]}:{};
+  const both=(x,y)=>[...new Set([...(x||[]),...(y||[])])];
+  return {...v,
+    channels:{...(v.channels||{}),...only(c.channels)},
+    reconnecting:{...(v.reconnecting||{}),...only(c.reconnecting)},
+    mute_states:{...(v.mute_states||{}),...(c.mute_states||{})},
+    screen_window:{...(v.screen_window||{}),...(c.screen_window||{})},
+    screen_on:both(v.screen_on,c.screen_on),video_on:both(v.video_on,c.video_on),
+    server_muted:both(v.server_muted,c.server_muted),server_deafened:both(v.server_deafened,c.server_deafened)};
+}
+// The call's over (hung up, taken out, moved to another device) while its
+// server was off screen.
+function endCallAway(){
+  if(!state.callAway)return;
+  state.callAway=null;
+  applyVoiceState(mergedVoice());
+  renderServerRail();
+}
+// Applies a voice_state to the page: the server on screen's, merged with
+// the call's when it's on another server (mergedVoice).
+function applyVoiceState(payload){
+  // The server sends everyone's current mute/deafen with each update:
+  // replace what we had, so a status left over from someone's earlier
+  // session (or one we missed) can't stick around.
+  if(payload?.mute_states){
+    const fresh={};
+    for(const [board,users] of Object.entries(payload.channels||{}))
+      for(const u of users||[]){const m=payload.mute_states[u];if(m)fresh[`${board}:${u}`]={muted:!!m.muted,deafened:!!m.deafened};}
+    state.voiceMuteStatus=fresh;
+  }
+  if(state.clearStaleVoice){
+    state.clearStaleVoice=false;
+    const listed=[payload?.channels,payload?.reconnecting].some(ch=>Object.values(ch||{}).some(u=>(u||[]).includes(state.username)));
+    if(listed&&!voiceRejoin)window.go.main.App.InVoiceCall().then(inCall=>{
+      if(!inCall){console.info('voice: clearing a call left over from a previous session');window.go.main.App.LeaveVoiceChannel().catch(()=>{});}
+    }).catch(()=>{});
+  }
+  const next=payload?.channels||{};
+  voiceSoundsFor(state.voiceChannels,next,state.voiceReconnecting,payload?.reconnecting||{});
+  state.voiceChannels=next;
+  state.voiceReconnecting=payload?.reconnecting||{};
+  state.screenWindow=payload?.screen_window||{};
+  state.voiceServerMuted=new Set(payload?.server_muted||[]);
+  state.voiceServerDeafened=new Set(payload?.server_deafened||[]);
+  setMuteButtonState();setDeafenButtonState();renderVideoStage();
+  onScreenState(payload?.screen_on);
+  onVideoState(payload?.video_on);
+  // "In voice" / "Sharing …" under names: redraw the member list when who's
+  // in a call or sharing changes (not on every voice_state).
+  const liveKey=JSON.stringify([next,payload?.screen_on||[]]);
+  if(liveKey!==lastLiveKey){lastLiveKey=liveKey;refreshMemberList();}
+  voiceSnapshotWaiters.splice(0).forEach(w=>w());
+  renderSidebar();
+  updateVoiceConnectedBar();
+}
+// You, as the call's server knows you. A server keeps the name you first
+// joined it with (after a rename, older servers still have the old one),
+// and on any one server a name is one public key — so this is your key
+// there. Nicknames don't come into it: voice lists are by username.
+function callMe(){return state.callAway?.username||state.username;}
+function callIsAwayOn(domain){return !!state.callAway&&bareDomain(state.callAway.domain)===bareDomain(domain);}
 function myVoiceBoard(){return state.voiceHere||null;}
 function voiceElsewhereBoard(){
   if(state.voiceHere)return null;
@@ -4856,6 +4952,7 @@ function voiceElsewhereBoard(){
 function rememberVoiceForRejoin(){
   const boardId=myVoiceBoard();
   if(!boardId)return false;
+  if(state.callAway)return false; // the call's on another server, with its own connection
   voiceRejoin={
     domain:state.domain,boardId,
     muted:!!document.getElementById('voice-mute-btn')?.classList.contains('muted'),
@@ -4958,6 +5055,8 @@ function closePingPanel(){
 }
 
 async function doConnect(domain,serverKey,inviteCode=''){
+  // From one server to another (the rail): this one's being left.
+  const switching=state.wsConnected&&!!state.domain;
   try{
     // "myserver.com" → https://myserver.com; an http:// address → https://
     // once the server takes encrypted connections (servertls.go). The saved
@@ -4977,6 +5076,15 @@ async function doConnect(domain,serverKey,inviteCode=''){
     // (as this used to) wiped the list that had just come in, leaving the
     // from: suggestions empty and everyone's status dots offline until the
     // next join/leave.
+    // Your call, if you're in one on the server being left: it stays up
+    // (calllink.go) — or, picking the call's server again, comes back.
+    if(callIsAwayOn(domain)){state.callAway=null;}
+    else if(switching&&!state.callAway&&state.voiceHere&&!voiceRejoin&&bareDomain(state.domain)!==bareDomain(domain)){
+      const b=findBoardLocal(state.voiceHere);
+      state.callAway={domain:state.domain,serverName:state.serverName,username:state.username,boardId:state.voiceHere,boardName:b?.name||'',payload:lastViewVoice};
+    }
+    if(switching)leaveServerView();
+    lastViewVoice=null;
     state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;
     // Same for who's in which call: the server sends that the moment you
     // connect too, so the previous server's list is cleared now, not after.
@@ -4988,7 +5096,13 @@ async function doConnect(domain,serverKey,inviteCode=''){
     if(inviteCode)await window.go.main.App.JoinWithInvite(domain,inviteCode);
     else await window.go.main.App.Connect(domain,serverKey);
   }
-  catch(err){toast(String(err),true);throw err;}
+  catch(err){toast(String(err),true);renderServerRail();throw err;}
+  // The call was to stay up on its own connection, but Go couldn't keep it
+  // (its server's connection was already down): it's over.
+  if(state.callAway&&!(await window.go.main.App.CallIsAway().catch(()=>false))){
+    state.callAway=null;state.voiceHere=null;playSound('leave');
+    toast('Your call ended when you switched servers.',true);
+  }
   state.username=await window.go.main.App.GetUsername();
   state.domain=domain;
   state.rooms=[];state.boardsByRoom={};state.expandedRooms=new Set();state.unreadBoards=new Set();state.mentionCounts={};
@@ -5005,9 +5119,61 @@ async function doConnect(domain,serverKey,inviteCode=''){
   state.serverDescription='';closeServerInfo();document.getElementById('server-info-btn').classList.add('hidden');
   const hdr=document.getElementById('sidebar-header');hdr.classList.remove('has-banner');hdr.classList.remove('anim-paused');document.getElementById('sidebar-banner-img').removeAttribute('src');
   showChatScreen();
+  renderServerRail();
   refreshServerMeta();
   await loadRooms();
   loadOutbox(); // messages with files that didn't get sent last time
+  applyVoiceState(mergedVoice()); // the call's channel, on top of this server's (if it's elsewhere)
+}
+
+// ── SERVER RAIL ──────────────────────────────────────────────────
+// Every saved server down the left of the chat screen, as on Discord: click
+// one to open it. A call carries on while you look at another server (the
+// speaker badge marks its server); clicking that one takes you back.
+let railBusy=null;
+function renderServerRail(){
+  const rail=document.getElementById('server-rail');if(!rail)return;
+  rail.innerHTML='';
+  for(const s of state.servers||[]){
+    const shown=s.custom_name||s.display_name||s.domain;
+    const item=document.createElement('div');
+    const here=bareDomain(s.domain)===bareDomain(state.domain)&&!!state.domain;
+    item.className='rail-item'+(here?' active':'')+(railBusy&&bareDomain(railBusy)===bareDomain(s.domain)?' busy':'');
+    item.title=shown+(callIsAwayOn(s.domain)?' \u2014 your call':'');
+    item.innerHTML=`<div class="server-icon" data-icon-domain="${esc(s.domain)}" style="background-color:${avatarColour(s.domain)}">${esc(shown[0].toUpperCase())}</div>`
+      +(callIsAwayOn(s.domain)?`<span class="rail-call">${icon('volume_up')}</span>`:'');
+    item.addEventListener('click',()=>railOpen(s));
+    rail.appendChild(item);
+    applyServerIcon(item.querySelector('.server-icon'),s.domain);
+  }
+  const sep=document.createElement('div');sep.className='rail-sep';rail.appendChild(sep);
+  const add=document.createElement('button');add.className='rail-add';add.title='Add a server';add.innerHTML=icon('add');
+  add.addEventListener('click',()=>openAddModal());
+  rail.appendChild(add);
+}
+async function railOpen(s){
+  if(railBusy)return;
+  if(bareDomain(s.domain)===bareDomain(state.domain)&&state.wsConnected)return; // already on screen
+  railBusy=s.domain;renderServerRail();
+  const prev=state.wsConnected?state.domain:'';
+  try{await doConnect(s.domain,s.server_key);}
+  catch{
+    // Couldn't open it: back to the call's server if you're in a call on
+    // one, else to where you were, rather than sit on a closed connection.
+    const back=state.callAway?.domain||prev;
+    if(back){try{await doConnect(back,(state.servers||[]).find(x=>bareDomain(x.domain)===bareDomain(back))?.server_key||'');}catch{}}
+  }
+  finally{railBusy=null;renderServerRail();}
+}
+// The server on screen is being left for another (doConnect): what goBack
+// tidies, except the connection itself (Go swaps it) and your call.
+function leaveServerView(){
+  rosterLastState='';rosterWaitingCount=0;rosterForksSeen.clear();closeRosterModal();
+  rosterPendingSeen=-1;document.getElementById('roster-pending')?.classList.add('hidden');
+  closePluginPop();plug.list=[];plug.panels=new Map();renderPluginBar();document.getElementById('plug-reply')?.classList.add('hidden');
+  voiceRejoin=null;voiceHungUpWhileAway=null;
+  // Off first, so the old connection closing isn't taken for a dropped one.
+  state.wsConnected=false;stopPingLoop();cancelReconnect();
 }
 
 // GIF, animated WebP and APNG are kept byte-for-byte for pfps and banners:
@@ -5248,7 +5414,9 @@ function handleKicked(e){
   const name=state.serverName||state.domain;
   state.wsConnected=false; // stops the disconnect handler from scheduling a reconnect
   cancelReconnect();
-  goBack().catch(()=>{});
+  // In a call on another server: back to that one (the call carries on).
+  if(state.callAway)doConnect(state.callAway.domain,'').catch(()=>goBack().catch(()=>{}));
+  else goBack().catch(()=>{});
   const why=e?.reason?` Reason: ${e.reason}`:'';
   toast(e?.banned?`You were banned from ${name}.${why}`:`You were kicked from ${name}.${why}`,true);
 }
@@ -5463,6 +5631,8 @@ async function toggleVoiceChannel(boardId){
     const speakerLabel=localStorage.getItem('audioSpeakerLabel')||'';
     const knownOthers=occupants.filter(u=>u!==state.username);
     const moving=!!voiceElsewhereBoard();
+    // A call on another server ends (Go hangs it up as this one's joined).
+    if(state.callAway){state.voiceHere=null;endCallAway();}
     await window.go.main.App.JoinVoiceChannel(boardId,micLabel,speakerLabel,knownOthers);
     state.voiceHere=boardId;
     playSound('join');
@@ -5474,6 +5644,7 @@ async function leaveVoiceHere(){
   const was=state.voiceHere;state.voiceHere=null;
   try{await window.go.main.App.LeaveVoiceChannel();}catch(err){toast('Failed to leave voice: '+err,true);}
   if(was)playSound('leave');
+  endCallAway(); // (a call on another server: its connection closes too)
   updateVoiceConnectedBar();renderSidebar();
 }
 // Keeps the persistent "connected to voice" bar in sync — always visible
@@ -5530,7 +5701,9 @@ function updateVoiceConnectedBar(){
     const b=(list||[]).find(b=>b.id===boardId);
     if(b){boardName=b.name;break;}
   }
+  if(state.callAway&&state.callAway.boardId===boardId)boardName=state.callAway.boardName||boardName;
   setVoiceConnectedName('Voice Connected',boardName);
+  bar.title=state.callAway?`Go back to ${state.callAway.serverName||'the call\u2019s server'}`:'';
   bar.classList.remove('hidden');updateDock();
   // Cameras already on when you joined: the call's snapshot can land
   // before the join finishes, so draw them now that you're in.
@@ -5540,7 +5713,9 @@ function updateVoiceConnectedBar(){
 }
 // "Voice Connected" over "channel / server" (the channel opens the call view).
 function setVoiceConnectedName(status,channel,ic='volume_up'){
-  const where=[channel,state.serverName].filter(Boolean).join(' / ');
+  // The call's server, which may not be the one on screen.
+  const server=state.callAway?state.callAway.serverName:state.serverName;
+  const where=[channel,server].filter(Boolean).join(' / ');
   document.getElementById('voice-connected-name').innerHTML=`${icon(ic)}<span class="vc-text"><span class="vc-state">${esc(status)}</span><span class="vc-where" title="${esc(where)}">${esc(where)}</span></span>`;
 }
 // Mic and headset in your row keep working outside a call (as on Discord):
@@ -9520,6 +9695,7 @@ async function goBack(){
   rosterPendingSeen=-1;document.getElementById('roster-pending')?.classList.add('hidden');
   closePluginPop();plug.list=[];plug.panels=new Map();renderPluginBar();document.getElementById('plug-reply')?.classList.add('hidden');
   voiceRejoin=null;state.voiceHere=null;voiceHungUpWhileAway=null;state.voiceReconnecting={};
+  state.callAway=null;lastViewVoice=null; // Disconnect closes a call on another server too
   state.wsConnected=false;stopPingLoop();cancelReconnect();await window.go.main.App.Disconnect();
   setServerTheme(null); // off the server: back to your own theme
   state.voiceChannels={};updateVoiceConnectedBar();
@@ -11613,7 +11789,7 @@ function camBitrate(w,h,fps){
 }
 function bytesToB64(u8){if(u8.toBase64)return u8.toBase64();let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
 function b64ToBytes(b64){if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b64);const s=atob(b64),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;}
-const inMyCall=()=>!!state.voiceHere&&(state.voiceChannels[state.voiceHere]||[]).includes(state.username);
+const inMyCall=()=>!!state.voiceHere&&(state.voiceChannels[state.voiceHere]||[]).includes(callMe());
 
 // What this app sends its camera in. Decided once at startup and told to
 // Go (which builds the call's video track to match); startCamera then
@@ -12145,19 +12321,20 @@ let vsStreamsOnly=localStorage.getItem('vsStreamsOnly')==='1';
 // Separate from vsFocus, which only makes a tile bigger than the others.
 let vsSolo=null;
 function renderVideoStage(){
+  const me=callMe(); // you in the call (calllink: maybe another server's name)
   const stage=document.getElementById('video-stage'),grid=stage.querySelector('.vs-grid');
   const board=inMyCall()?state.voiceHere:null;
   if(callMode&&!board)setCallMode(false,true); // left the call: back to the chat
   const members=board?(state.voiceChannels[board]||[]):[];
-  const camOn=u=>u===state.username?cam.on:state.voiceVideo.has(u);
+  const camOn=u=>u===me?cam.on:state.voiceVideo.has(u);
   // Screens first (they're what people gather round), then cameras — and
   // in the call view, everyone else in the call too, as their picture.
   const everyone=[
-    ...members.filter(u=>u===state.username?scr.on:state.voiceScreens.has(u)).map(u=>({id:scrKey(u),user:u,screen:true,kind:'screen'})),
+    ...members.filter(u=>u===me?scr.on:state.voiceScreens.has(u)).map(u=>({id:scrKey(u),user:u,screen:true,kind:'screen'})),
     ...members.filter(u=>callMode||camOn(u)).map(u=>({id:u,user:u,screen:false,kind:camOn(u)?'cam':'avatar'})),
   ];
   // An expanded tile that's gone (stream ended, camera off) un-expands.
-  const soloEntry=vsSolo&&everyone.find(e=>e.id===vsSolo&&e.kind!=='avatar'&&(!isScrKey(e.id)||e.user===state.username||screenWatch.has(e.user)));
+  const soloEntry=vsSolo&&everyone.find(e=>e.id===vsSolo&&e.kind!=='avatar'&&(!isScrKey(e.id)||e.user===me||screenWatch.has(e.user)));
   if(vsSolo&&!soloEntry)vsSolo=null;
   const streams=everyone.filter(e=>e.screen);
   const entries=vsSolo?[soloEntry]:vsStreamsOnly&&streams.length?streams:everyone;
@@ -12177,7 +12354,7 @@ function renderVideoStage(){
   // too; it's a picture you chose not to see.)
   stage.querySelector('.vs-count').textContent=vsSolo?'Expanded \u2014':entries!==everyone&&!vsSolo?'Streams only \u2014':callMode?'Call \u2014':entries.some(e=>e.screen)?'Video \u2014':'Cameras \u2014';
   stage.querySelector('.vs-unsolo').classList.toggle('hidden',!vsSolo);
-  stage.querySelector('.vs-who').textContent=[...new Set(entries.map(e=>e.user))].map(u=>u===state.username?`${u} (you)`:u).join(', ');
+  stage.querySelector('.vs-who').textContent=[...new Set(entries.map(e=>e.user))].map(u=>u===me?`${u} (you)`:u).join(', ');
   const keep=new Set(users);
   grid.querySelectorAll('.vs-tile').forEach(t=>{if(!keep.has(t.dataset.user))t.remove();});
   for(const {id,user:u,screen,kind} of entries){
@@ -12185,9 +12362,9 @@ function renderVideoStage(){
     // Camera turned on or off: their tile is made afresh for the other kind.
     if(tile&&tile.dataset.kind!==kind){tile.remove();tile=null;}
     if(!tile){
-      tile=document.createElement('div');tile.className='vs-tile'+(u===state.username&&!screen?' me':'')+(screen?' screen':'');tile.dataset.user=id;
+      tile=document.createElement('div');tile.className='vs-tile'+(u===me&&!screen?' me':'')+(screen?' screen':'');tile.dataset.user=id;
       tile.dataset.kind=kind;
-      tile.innerHTML=`<div class="vs-name"><span class="vs-label">${dnHTML(u)}${u===state.username?' (you)':''}</span>${screen?'<span class="vs-live">LIVE</span>':'<span class="vs-flags"></span>'}</div>`;
+      tile.innerHTML=`<div class="vs-name"><span class="vs-label">${dnHTML(u)}${u===me?' (you)':''}</span>${screen?'<span class="vs-live">LIVE</span>':'<span class="vs-flags"></span>'}</div>`;
       vsAvatar(tile,u);
       if(kind==='avatar'){
         tile.classList.add('avatar','live');
@@ -12202,7 +12379,7 @@ function renderVideoStage(){
       renderScreenTile(tile,u);tile.classList.toggle('focus',isFocused(id));
       // Tools once there's a picture: someone's stream you're watching, or
       // your own with its preview on.
-      if(u===state.username?scr.preview:screenWatch.has(u))vsTools(tile,id,u!==state.username);
+      if(u===me?scr.preview:screenWatch.has(u))vsTools(tile,id,u!==me);
       else tile.querySelector('.vs-tools')?.remove();
       continue;
     }
@@ -12219,7 +12396,7 @@ function renderVideoStage(){
       tile.classList.toggle('speaking',!!state.voiceSpeaking?.[`${board}:${u}`]);
       continue;
     }
-    if(u===state.username){
+    if(u===me){
       // Your own preview can be turned off (Settings → Voice & Video): one
       // less video for the graphics card to draw every frame.
       const show=localStorage.getItem('selfView')!=='0';
@@ -12462,7 +12639,7 @@ function initVideo(){
 // server lost track (e.g. after a dropped connection rejoined the call).
 function onVideoState(list){
   state.voiceVideo=new Set(list||[]);
-  if(cam.on&&inMyCall()&&!state.voiceVideo.has(state.username)&&Date.now()-cam.announcedAt>3000){
+  if(cam.on&&inMyCall()&&!state.voiceVideo.has(callMe())&&Date.now()-cam.announcedAt>3000){
     cam.announcedAt=Date.now();window.go.main.App.SetVideoEnabled(true).catch(()=>{});
   }
   renderVideoStage();
@@ -12679,7 +12856,7 @@ function onScreenState(list){
     if(Date.now()>until){screenRewatch.delete(u);continue;}
     if(state.voiceScreens.has(u)&&inMyCall()&&!screenWatch.has(u)){screenRewatch.delete(u);watchScreen(u,true,{keepFocus:true});}
   }
-  if(scr.on&&inMyCall()&&!state.voiceScreens.has(state.username)&&Date.now()-scr.announcedAt>3000){
+  if(scr.on&&inMyCall()&&!state.voiceScreens.has(callMe())&&Date.now()-scr.announcedAt>3000){
     scr.announcedAt=Date.now();window.go.main.App.SetScreenShareEnabled(true).catch(()=>{});
   }
 }
@@ -12825,7 +13002,7 @@ function initScreenShare(){
   window.runtime.EventsOn('stream:audiolag',e=>{if(e?.user)streamAudioLag.set(e.user,e.ms);});
   window.runtime.EventsOn('screen:viewers',e=>{
     if(!e||(state.voiceHere&&e.board_id&&e.board_id!==state.voiceHere))return;
-    state.screenViewers=(e.viewers||[]).filter(u=>u!==state.username);
+    state.screenViewers=(e.viewers||[]).filter(u=>u!==callMe());
     document.querySelectorAll('#video-stage .vs-tile').forEach(t=>{if(t.querySelector('.vs-viewers'))renderScreenViewers(t);});
   });
   // Settings → Screen Sharing: share again after a disconnect.
@@ -16444,6 +16621,7 @@ function init(){
   window.runtime.EventsOn('server:stickers',()=>loadStickers());
   window.runtime.EventsOn('voice:removed',m=>{
     state.voiceHere=null;voiceRejoin=null;playSound('leave');
+    endCallAway();
     toast(m||'You no longer have access to that voice channel',true);
     updateVoiceConnectedBar();renderSidebar();
   });
@@ -16451,40 +16629,23 @@ function init(){
   window.runtime.EventsOn('server:kicked',e=>handleKicked(e));
   window.runtime.EventsOn('chat:typing',e=>{if(e?.username&&e.username!==state.username)setRemoteTyping(e.username,!!e.typing);});
   window.runtime.EventsOn('rooms:updated',()=>refreshRoomsAndBoards());
-  window.runtime.EventsOn('voice:state',payload=>{
-    // The server sends everyone's current mute/deafen with each update:
-    // replace what we had, so a status left over from someone's earlier
-    // session (or one we missed) can't stick around.
-    if(payload?.mute_states){
-      const fresh={};
-      for(const [board,users] of Object.entries(payload.channels||{}))
-        for(const u of users||[]){const m=payload.mute_states[u];if(m)fresh[`${board}:${u}`]={muted:!!m.muted,deafened:!!m.deafened};}
-      state.voiceMuteStatus=fresh;
-    }
-    if(state.clearStaleVoice){
-      state.clearStaleVoice=false;
-      const listed=[payload?.channels,payload?.reconnecting].some(ch=>Object.values(ch||{}).some(u=>(u||[]).includes(state.username)));
-      if(listed&&!voiceRejoin)window.go.main.App.InVoiceCall().then(inCall=>{
-        if(!inCall){console.info('voice: clearing a call left over from a previous session');window.go.main.App.LeaveVoiceChannel().catch(()=>{});}
-      }).catch(()=>{});
-    }
-    const next=payload?.channels||{};
-    voiceSoundsFor(state.voiceChannels,next,state.voiceReconnecting,payload?.reconnecting||{});
-    state.voiceChannels=next;
-    state.voiceReconnecting=payload?.reconnecting||{};
-    state.screenWindow=payload?.screen_window||{};
-    state.voiceServerMuted=new Set(payload?.server_muted||[]);
-    state.voiceServerDeafened=new Set(payload?.server_deafened||[]);
-    setMuteButtonState();setDeafenButtonState();renderVideoStage();
-    onScreenState(payload?.screen_on);
-    onVideoState(payload?.video_on);
-    // "In voice" / "Sharing …" under names: redraw the member list when who's
-    // in a call or sharing changes (not on every voice_state).
-    const liveKey=JSON.stringify([next,payload?.screen_on||[]]);
-    if(liveKey!==lastLiveKey){lastLiveKey=liveKey;refreshMemberList();}
-    voiceSnapshotWaiters.splice(0).forEach(w=>w());
-    renderSidebar();
-    updateVoiceConnectedBar();
+  // The server on screen's voice channels, and (calllink.go) the call's
+  // server's while it's off screen: the page sees them together.
+  window.runtime.EventsOn('voice:state',payload=>{lastViewVoice=payload;applyVoiceState(mergedVoice());});
+  window.runtime.EventsOn('call:state',payload=>{
+    if(!state.callAway)return;
+    state.callAway.payload=payload;
+    applyVoiceState(mergedVoice());
+  });
+  // Moved to another channel on the call's server while it's off screen:
+  // Go's already joined it there.
+  window.runtime.EventsOn('call:moved',e=>{
+    if(!state.callAway||!e?.board_id)return;
+    for(const k of Object.keys(state.voiceSpeaking||{}))delete state.voiceSpeaking[k];
+    state.callAway.boardId=e.board_id;state.callAway.boardName=e.board_name||'';
+    state.voiceHere=e.board_id;
+    toast(`${e.by?displayName(e.by):'A moderator'} moved you to ${e.board_name||'another voice channel'} on ${state.callAway.serverName||'the call\u2019s server'}.`);
+    applyVoiceState(mergedVoice());
   });
   window.runtime.EventsOn('voice:error',msg=>toast('Voice: '+msg,true));
   // Your OWN ring is driven straight from local voice detection, so it
@@ -16493,7 +16654,7 @@ function init(){
   // (The bottom-left sidebar ring from testing is gone; the call list is
   // the one place speaking shows now.)
   window.runtime.EventsOn('voice:speaking',speaking=>{
-    if(state.voiceHere)setSpeakingIndicator(state.voiceHere,state.username,speaking);
+    if(state.voiceHere)setSpeakingIndicator(state.voiceHere,callMe(),speaking);
   });
   // A moderator moved you to another voice channel: join it.
   window.runtime.EventsOn('voice:move',async e=>{
@@ -16507,6 +16668,7 @@ function init(){
   // You joined the call from another device: this one has hung up.
   window.runtime.EventsOn('voice:moved',()=>{
     state.voiceHere=null;voiceRejoin=null;
+    endCallAway();
     for(const k of Object.keys(state.voiceSpeaking||{}))delete state.voiceSpeaking[k];
     toast('Your call moved to another device.');
     updateVoiceConnectedBar();renderSidebar();
@@ -16589,7 +16751,9 @@ function init(){
       voiceRetries=0;clearTimeout(voiceRetryTimer);voiceRetryTimer=null;return;
     }
     if(connState!=='failed')return;
-    if(!state.wsConnected||!inMyCall())return; // a full server drop is handled by the rejoin logic
+    // A full server drop is handled by the rejoin logic — the server on
+    // screen's, that is: a call on another server has its own connection.
+    if((!state.wsConnected&&!state.callAway)||!inMyCall())return;
     if(voiceRetries>=3){
       playSound('error');
       toast('Voice connection failed — try leaving and rejoining the call.',true);
@@ -16600,8 +16764,8 @@ function init(){
     toast('Voice connection lost — reconnecting\u2026',true);
     voiceRetryTimer=setTimeout(()=>{
       voiceRetryTimer=null;
-      if(!state.wsConnected||!inMyCall())return;
-      const others=(state.voiceChannels[state.voiceHere]||[]).filter(u=>u!==state.username);
+      if((!state.wsConnected&&!state.callAway)||!inMyCall())return;
+      const others=(state.voiceChannels[state.voiceHere]||[]).filter(u=>u!==callMe());
       window.go.main.App.ReconnectVoice(others).catch(err=>toast('Couldn\u2019t reconnect voice: '+err,true));
     },voiceRetries===1?300:2000);
   });
@@ -16627,6 +16791,9 @@ function init(){
       state.voiceChannels={[voiceRejoin.boardId]:[...(state.voiceChannels[voiceRejoin.boardId]||[])]};
       state.voiceReconnecting={[voiceRejoin.boardId]:[state.username]};
       state.voiceSpeaking={};
+    }else if(state.callAway){
+      // The call's on another server, with its own connection: it stays.
+      lastViewVoice=null;applyVoiceState(mergedVoice());
     }else{state.voiceChannels={};state.voiceReconnecting={};}
     stopPingLoop();updateStatusDotColor();updateVoiceConnectedBar();renderSidebar();scheduleReconnect();}});
 
@@ -16753,6 +16920,15 @@ function init(){
   syncMuteButtons();updateDock();
   initNoiseSuppressionUI();
   initKeybinds(); // Settings → Keybinds, push to talk
+  document.getElementById('voice-connected-name').addEventListener('click',()=>{
+    if(document.getElementById('voice-connected-bar').classList.contains('elsewhere'))return;
+    if(state.callAway){ // the call's on another server: go back to it
+      const s=(state.servers||[]).find(x=>bareDomain(x.domain)===bareDomain(state.callAway.domain));
+      railOpen(s||{domain:state.callAway.domain,server_key:''});
+      return;
+    }
+    if(inMyCall()&&!callMode)setCallMode(true);
+  });
   document.getElementById('voice-leave-btn').addEventListener('click',async()=>{
     if(voiceRejoinInFlight){voiceRejoinInFlight.cancelled=true;voiceRejoinInFlight=null;updateVoiceConnectedBar();playSound('leave');toast('You won\u2019t be put back in the call.');return;}
     if(voiceRejoin){

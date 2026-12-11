@@ -269,7 +269,7 @@ func (rc *rosterClient) refreshOnce() {
 	serverID := ""
 	for page := 0; page < 100; page++ {
 		var resp rosterResp
-		if err := rc.app.doJSON("GET", fmt.Sprintf("/api/roster?after=%d", after), nil, &resp); err != nil {
+		if err := rc.get(fmt.Sprintf("/api/roster?after=%d", after), &resp); err != nil {
 			var h *httpError
 			if errors.As(err, &h) && h.code == 404 {
 				resp = rosterResp{} // a server from before member lists
@@ -318,6 +318,15 @@ func (rc *rosterClient) refreshOnce() {
 	pending := rc.pendingJoinsLocked()
 	strict := rc.strictDueLocked()
 	rc.mu.Unlock()
+	if _, _, linked := rc.app.linkAuth(rc); linked {
+		// The call's server's copy, off screen (calllink.go): it only
+		// decides who hears the call. Joins, proposals, message keys and
+		// Settings → Members are the server on screen's.
+		if rc.app.e2ee != nil {
+			rc.app.e2ee.rosterChanged()
+		}
+		return
+	}
 	if strict {
 		go rc.proposeStrict()
 	}
@@ -329,6 +338,43 @@ func (rc *rosterClient) refreshOnce() {
 		rc.app.e2ee.rosterChanged() // and who may hear this app's call (e2ee.go)
 	}
 	rc.emit()
+}
+
+// get fetches from this list's server: the call's server for the link's
+// copy (calllink.go), else the one on screen.
+func (rc *rosterClient) get(path string, out interface{}) error {
+	if domain, token, ok := rc.app.linkAuth(rc); ok {
+		return doJSONAt(domain, token, "GET", path, nil, out)
+	}
+	return rc.app.doJSON("GET", path, nil, out)
+}
+
+// copyFrom makes rc the same list as from: the same server, entries and
+// checks, rebuilt from the entries rather than sharing from's (which goes
+// on to another server, or away). Used when the call's server moves off or
+// on screen (calllink.go), so the call's keys never wait on a fetch.
+func (rc *rosterClient) copyFrom(from *rosterClient) {
+	from.mu.Lock()
+	scope, domain, me := from.scope, from.domain, from.me
+	lastSeq, state, problem, wantStrict := from.lastSeq, from.state, from.problem, from.wantStrict
+	entries := append([]RosterEntry(nil), from.entries...)
+	from.mu.Unlock()
+
+	rc.mu.Lock()
+	rc.scope, rc.domain, rc.me, rc.wantStrict = scope, domain, me, wantStrict
+	rc.entries, rc.lastSeq, rc.r, rc.proposals = nil, 0, nil, nil
+	rc.heads, rc.forks, rc.unsure = map[string]bool{}, map[string]string{}, map[string]string{}
+	rc.state, rc.problem = state, problem
+	rc.pin = nil
+	loading := scope == "" || state == rosterLoading
+	if !loading {
+		rc.pin = loadRosterPin(rc.app.rosterPinPath(), scope) // what from last saved for this list
+		rc.integrateLocked(entries, lastSeq)
+	}
+	rc.mu.Unlock()
+	if loading && scope != "" {
+		go rc.refresh() // from hadn't got it yet: fetch it here
+	}
 }
 
 // rosterWantStrict: whether the server just connected to refuses the old
@@ -590,6 +636,44 @@ func (a *App) rosterAllowsCall(key, board string) bool {
 	key = strings.ToLower(key)
 	m, ok := rc.r.Members[key]
 	return ok && m.Kind == kindMember && rc.r.CanRead(key, board)
+}
+
+// callRosterAllowsCall and callRosterIsAutomated are rosterAllowsCall and
+// rosterIsAutomated by the call's server's list — the link's while the
+// call's server is off screen (calllink.go).
+func (a *App) callRosterAllowsCall(key, board string) bool {
+	if a == nil {
+		return false
+	}
+	rc := a.callRoster()
+	if rc == nil {
+		return false
+	}
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.state != rosterActive || rc.r == nil {
+		return false
+	}
+	key = strings.ToLower(key)
+	m, ok := rc.r.Members[key]
+	return ok && m.Kind == kindMember && rc.r.CanRead(key, board)
+}
+
+func (a *App) callRosterIsAutomated(key string) bool {
+	if a == nil {
+		return false
+	}
+	rc := a.callRoster()
+	if rc == nil {
+		return false
+	}
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.state != rosterActive || rc.r == nil {
+		return false
+	}
+	m, ok := rc.r.Members[strings.ToLower(key)]
+	return ok && (m.Kind == kindBot || m.Kind == kindPlugin)
 }
 
 // rosterKindOf: what the signed member list says key is, and its state.

@@ -15,19 +15,19 @@ import (
 // them until it's lifted — the server stops passing their microphone on.
 // Needs Mute Members.
 func (a *App) ServerMuteMember(user string, muted bool) error {
-	return a.sendVoiceJSON(map[string]interface{}{"type": "voice_server_mute", "target": user, "muted": muted})
+	return a.sendMainJSON(map[string]interface{}{"type": "voice_server_mute", "target": user, "muted": muted})
 }
 
 // ServerDeafenMember server-deafens (or undeafens) someone: they hear no one
 // in voice until it's lifted. Needs Deafen Members.
 func (a *App) ServerDeafenMember(user string, deafened bool) error {
-	return a.sendVoiceJSON(map[string]interface{}{"type": "voice_server_deafen", "target": user, "deafened": deafened})
+	return a.sendMainJSON(map[string]interface{}{"type": "voice_server_deafen", "target": user, "deafened": deafened})
 }
 
 // MoveMember moves someone in a call to another voice channel (boardID), or
 // disconnects them from voice ("" ). Needs Move Members.
 func (a *App) MoveMember(user, boardID string) error {
-	return a.sendVoiceJSON(map[string]interface{}{"type": "voice_move", "target": user, "board_id": boardID})
+	return a.sendMainJSON(map[string]interface{}{"type": "voice_move", "target": user, "board_id": boardID})
 }
 
 // SetMemberNickname sets (or, with "", clears) someone else's nickname on

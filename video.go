@@ -292,10 +292,11 @@ func (a *App) sendVoiceJSON(v interface{}) error {
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if a.ws == nil {
+	conn := a.voiceConn() // the call's server, wherever the app's looking (calllink.go)
+	if conn == nil {
 		return fmt.Errorf("not connected")
 	}
-	return a.ws.WriteMessage(websocket.TextMessage, msg)
+	return conn.WriteMessage(websocket.TextMessage, msg)
 }
 
 // handleRemoteVideo reassembles someone's camera stream into whole frames

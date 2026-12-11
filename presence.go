@@ -163,9 +163,14 @@ func (a *App) publishPresence() {
 		p.C, p.E, p.K = cs.Text, cs.Emoji, cs.SetAt
 	}
 	p.L = ownLogHead()
-	p.V = a.InVoiceCall()
-	if p.V {
-		p.W = sharingWindowTitle()
+	// Your call, and the window you're sharing in it — but only to the
+	// call's own server: with the call on another server (calllink.go),
+	// this one hears nothing about it.
+	if !a.hasLink() {
+		p.V = a.InVoiceCall()
+		if p.V {
+			p.W = sharingWindowTitle()
+		}
 	}
 	data := presenceJSON(p)
 	// Pad so the sealed message is always presencePadTo bytes: measured

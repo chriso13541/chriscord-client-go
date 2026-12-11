@@ -304,6 +304,13 @@ func logAudioDevices() {
 // existing voice:state mechanism plus connection-state events emitted
 // below.
 func (a *App) JoinVoiceChannel(boardID, micName, speakerName string, knownOthers []string) error {
+	// A call on another server (calllink.go) ends first: one call at a
+	// time, and calls are joined on the server on screen.
+	if a.hasLink() {
+		a.stopVoiceSession()
+		a.e2ee.end()
+		a.closeLink(true)
+	}
 	a.writeMu.Lock()
 	conn := a.ws
 	a.writeMu.Unlock()
@@ -363,6 +370,13 @@ func (a *App) LeaveVoiceChannel() error {
 	a.e2ee.end()
 	// Muted or deafened stays as you set it, for the next call.
 
+	// A call on another server: its connection's only for the call, so it
+	// closes (calllink.go).
+	if a.hasLink() {
+		a.closeLink(true)
+		return nil
+	}
+
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	if a.ws == nil {
@@ -381,11 +395,12 @@ func (a *App) LeaveVoiceChannel() error {
 func (a *App) sendSpeaking(boardID string, speaking bool) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if a.ws == nil {
+	conn := a.voiceConn() // the call's server (calllink.go)
+	if conn == nil {
 		return
 	}
 	msg, _ := json.Marshal(map[string]interface{}{"type": "speaking", "board_id": boardID, "speaking": speaking})
-	if err := a.ws.WriteMessage(websocket.TextMessage, msg); err != nil {
+	if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 		log.Printf("voice: failed to send speaking=%v: %v", speaking, err)
 	}
 }
@@ -397,13 +412,14 @@ func (a *App) sendSpeaking(boardID string, speaking bool) {
 func (a *App) sendVoiceMuteState(boardID string, muted, deafened bool) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if a.ws == nil {
+	conn := a.voiceConn() // the call's server (calllink.go)
+	if conn == nil {
 		return
 	}
 	msg, _ := json.Marshal(map[string]interface{}{
 		"type": "voice_mute_state", "board_id": boardID, "muted": muted, "deafened": deafened,
 	})
-	_ = a.ws.WriteMessage(websocket.TextMessage, msg)
+	_ = conn.WriteMessage(websocket.TextMessage, msg)
 }
 
 // ToggleMute flips whether this participant's microphone audio is being
@@ -593,14 +609,15 @@ func (a *App) startVoiceSession(boardID, micName, speakerName string, knownOther
 	// more (PortAudio enumerating devices, WASAPI starting up — slower
 	// still in a virtual machine), and used to hold the offer back.
 	a.writeMu.Lock()
-	if a.ws == nil {
+	vconn := a.voiceConn() // the call's server (calllink.go)
+	if vconn == nil {
 		a.writeMu.Unlock()
 		return fmt.Errorf("not connected")
 	}
 	msg, _ := json.Marshal(map[string]interface{}{
 		"type": "voice_offer", "board_id": boardID, "sdp": offer.SDP, "expected_others": knownOthers,
 	})
-	err = a.ws.WriteMessage(websocket.TextMessage, msg)
+	err = vconn.WriteMessage(websocket.TextMessage, msg)
 	a.writeMu.Unlock()
 	if err != nil {
 		return err
@@ -634,14 +651,15 @@ func (a *App) startVoiceSession(boardID, micName, speakerName string, knownOther
 func (a *App) sendVoiceCandidate(boardID string, init webrtc.ICECandidateInit) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if a.ws == nil {
+	conn := a.voiceConn() // the call's server (calllink.go)
+	if conn == nil {
 		return
 	}
 	msg, _ := json.Marshal(map[string]interface{}{
 		"type": "voice_ice", "board_id": boardID,
 		"candidate": init.Candidate, "sdp_mid": init.SDPMid, "sdp_mline_index": init.SDPMLineIndex,
 	})
-	a.ws.WriteMessage(websocket.TextMessage, msg)
+	conn.WriteMessage(websocket.TextMessage, msg)
 }
 
 func (a *App) stopVoiceSession() {
@@ -767,9 +785,7 @@ func (a *App) serverAddressCopy(candidate string) string {
 	if lanIP == nil || lanIP.To4() == nil || !lanIP.IsPrivate() {
 		return ""
 	}
-	a.mu.Lock()
-	domain := a.domain
-	a.mu.Unlock()
+	domain := a.voiceDomain() // the call's server (calllink.go)
 	u, err := url.Parse(normaliseHTTP(domain))
 	if err != nil || u.Hostname() == "" {
 		return ""
@@ -833,14 +849,15 @@ func (a *App) handleVoiceRenegotiate(sdp string) {
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if a.ws == nil {
+	conn := a.voiceConn() // the call's server (calllink.go)
+	if conn == nil {
 		log.Printf("voice: renegotiate answer ready but not connected, dropping")
 		return
 	}
 	msg, _ := json.Marshal(map[string]string{
 		"type": "voice_renegotiate_answer", "board_id": session.boardID, "sdp": answer.SDP,
 	})
-	if err := a.ws.WriteMessage(websocket.TextMessage, msg); err != nil {
+	if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 		log.Printf("voice: failed to send renegotiate answer: %v", err)
 	} else {
 		log.Printf("voice: renegotiate answer sent successfully")

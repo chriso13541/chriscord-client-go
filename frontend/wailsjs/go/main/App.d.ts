@@ -16,6 +16,8 @@ export function AutoLogin():Promise<main.AccountView>;
 
 export function BlockedPlugins():Promise<Array<string>>;
 
+export function CallIsAway():Promise<boolean>;
+
 export function CameraModes(arg1:string):Promise<Array<main.CameraMode>>;
 
 export function CancelAccountExport():Promise<void>;
@@ -39,6 +41,8 @@ export function ClearSearch():Promise<void>;
 export function ClearSearchCopy():Promise<void>;
 
 export function ClipboardAttachments():Promise<main.ClipboardFiles>;
+
+export function ClockWarning():Promise<string>;
 
 export function CloseWindow():Promise<void>;
 
@@ -106,6 +110,8 @@ export function DropFiles(arg1:Array<string>):Promise<void>;
 
 export function EditMessage(arg1:string,arg2:string):Promise<void>;
 
+export function ExpectServerCertificate(arg1:string,arg2:string):Promise<void>;
+
 export function ExportAccount(arg1:string):Promise<string>;
 
 export function FetchLinkPreview(arg1:string):Promise<main.LinkPreview>;
@@ -125,6 +131,8 @@ export function FetchUserPfpFull(arg1:string):Promise<string>;
 export function FetchUserProfile(arg1:string):Promise<main.UserProfile>;
 
 export function ForgetBot(arg1:string):Promise<void>;
+
+export function ForgetServerCertificate(arg1:string):Promise<void>;
 
 export function GetAboutInfo():Promise<main.AboutInfo>;
 
@@ -190,6 +198,8 @@ export function GetVoiceEncryption():Promise<main.e2eeState>;
 
 export function GetWindowSettings():Promise<main.WindowSettings>;
 
+export function GlobalKeybinds():Promise<main.KeybindSupport>;
+
 export function HasAccount():Promise<boolean>;
 
 export function ImageFromURL(arg1:string):Promise<main.EmojiFile>;
@@ -206,9 +216,13 @@ export function JoinVoiceChannel(arg1:string,arg2:string,arg3:string,arg4:Array<
 
 export function JoinWithInvite(arg1:string,arg2:string):Promise<void>;
 
+export function KeybindEvent(arg1:string,arg2:boolean):Promise<void>;
+
 export function KickMember(arg1:string,arg2:boolean,arg3:string):Promise<void>;
 
 export function LeaveVoiceChannel():Promise<void>;
+
+export function LinuxMediaSupport():Promise<main.MediaSupport>;
 
 export function ListAccounts():Promise<Array<main.AccountSummary>>;
 
@@ -246,6 +260,20 @@ export function OpenPrograms():Promise<Array<main.RunningProgram>>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
+export function OutboxFileStatus(arg1:string,arg2:number,arg3:number):Promise<main.OutboxFileInfo>;
+
+export function OutboxList():Promise<Array<main.OutboxEntry>>;
+
+export function OutboxRemove(arg1:string):Promise<void>;
+
+export function OutboxSave(arg1:main.OutboxEntry):Promise<void>;
+
+export function OutboxStash(arg1:string,arg2:string):Promise<string>;
+
+export function OutboxUnstash(arg1:string):Promise<void>;
+
+export function PauseKeybinds(arg1:boolean):Promise<void>;
+
 export function PickAccountFile():Promise<string>;
 
 export function PickAccountFolder():Promise<string>;
@@ -267,6 +295,18 @@ export function PingServer():Promise<number>;
 export function PlaySound(arg1:string,arg2:number,arg3:string):Promise<void>;
 
 export function PlayableMedia(arg1:string,arg2:string):Promise<string>;
+
+export function PlayerClose(arg1:string):Promise<void>;
+
+export function PlayerOpen(arg1:string,arg2:string,arg3:string):Promise<main.PlayerInfo>;
+
+export function PlayerPause(arg1:string):Promise<number>;
+
+export function PlayerPlay(arg1:string,arg2:number):Promise<void>;
+
+export function PlayerSeek(arg1:string,arg2:number):Promise<void>;
+
+export function PlayerVolume(arg1:string,arg2:number):Promise<void>;
 
 export function PluginAction(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
@@ -370,6 +410,8 @@ export function SendTyping(arg1:boolean):Promise<void>;
 
 export function ServerBots():Promise<string>;
 
+export function ServerCertFingerprint():Promise<string>;
+
 export function ServerDeafenMember(arg1:string,arg2:boolean):Promise<void>;
 
 export function ServerMuteMember(arg1:string,arg2:boolean):Promise<void>;
@@ -388,6 +430,10 @@ export function SetCustomStatus(arg1:string,arg2:string,arg3:string):Promise<mai
 
 export function SetDownloadAsk(arg1:boolean):Promise<void>;
 
+export function SetInputMode(arg1:string,arg2:number):Promise<void>;
+
+export function SetKeybinds(arg1:Array<main.KeybindSpec>):Promise<void>;
+
 export function SetLevelMeter(arg1:boolean):Promise<void>;
 
 export function SetLinkPreviews(arg1:boolean):Promise<void>;
@@ -405,6 +451,8 @@ export function SetPluginBlocked(arg1:string,arg2:boolean):Promise<void>;
 export function SetPresence(arg1:string):Promise<void>;
 
 export function SetRendererMode(arg1:string):Promise<void>;
+
+export function SetRingLevels(arg1:boolean):Promise<void>;
 
 export function SetScreenPreview(arg1:boolean):Promise<void>;
 
@@ -490,44 +538,10 @@ export function UploadStickerFile(arg1:string,arg2:string,arg3:string):Promise<m
 
 export function VideoConversionInfo():Promise<Record<string, any>>;
 
-export function VideoSendCodec():Promise<string>;
-
-export function WatchScreen(arg1:string,arg2:boolean):Promise<void>;
-
-export function SetRingLevels(arg1:boolean):Promise<void>;
-
-export function OutboxFileStatus(arg1:string,arg2:number,arg3:number):Promise<main.OutboxFileInfo>;
-
-export function OutboxList():Promise<Array<main.OutboxEntry>>;
-
-export function OutboxRemove(arg1:string):Promise<void>;
-
-export function OutboxSave(arg1:main.OutboxEntry):Promise<void>;
-
-export function OutboxStash(arg1:string,arg2:string):Promise<string>;
-
-export function OutboxUnstash(arg1:string):Promise<void>;
-
-export function LinuxMediaSupport():Promise<main.MediaSupport>;
-
 export function VideoPoster(arg1:string):Promise<string>;
 
 export function VideoPosterFile(arg1:string):Promise<string>;
 
-export function PlayerClose(arg1:string):Promise<void>;
+export function VideoSendCodec():Promise<string>;
 
-export function PlayerOpen(arg1:string,arg2:string,arg3:string):Promise<main.PlayerInfo>;
-
-export function PlayerPause(arg1:string):Promise<number>;
-
-export function PlayerPlay(arg1:string,arg2:number):Promise<void>;
-
-export function PlayerSeek(arg1:string,arg2:number):Promise<void>;
-
-export function PlayerVolume(arg1:string,arg2:number):Promise<void>;
-
-export function ExpectServerCertificate(arg1:string,arg2:string):Promise<void>;
-
-export function ForgetServerCertificate(arg1:string):Promise<void>;
-
-export function ServerCertFingerprint():Promise<string>;
+export function WatchScreen(arg1:string,arg2:boolean):Promise<void>;

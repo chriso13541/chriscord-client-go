@@ -33,6 +33,9 @@ type App struct {
 	mu               sync.Mutex
 	writeMu          sync.Mutex
 	ws               *websocket.Conn
+	// link: the call's server while another one's on screen (calllink.go);
+	// nil when there's no call, or it's on ws.
+	link             *callLink
 	token            string
 	domain           string
 	username         string
@@ -1069,10 +1072,16 @@ func (a *App) JoinWithInvite(domain, inviteCode string) error {
 }
 
 func (a *App) connect(domain, serverKey, invite string) error {
+	// The call's server, while it's off screen: its connection's still
+	// open, so it just comes back on screen (calllink.go).
+	if a.takeBackLink(domain) { return nil }
+	// Leaving the server on screen with a call on it: the connection stays
+	// up as the link, for the call (calllink.go).
+	a.detachCall(domain)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.account == nil { return fmt.Errorf("no account unlocked") }
-	if a.ws != nil { a.ws.Close(); a.ws = nil }
+	if a.ws != nil { linkConns.Store(a.ws, true); a.ws.Close(); a.ws = nil } // closed on purpose (calllink.go): not a drop
 
 	// Every step below is bounded (and dropped if the network changes under
 	// it): this holds a.mu, and a request stuck on a dead network used to
@@ -1354,10 +1363,16 @@ func (a *App) hangUpAndClose(conn *websocket.Conn) {
 	a.voiceMu.Lock()
 	inCall := a.voice != nil
 	a.voiceMu.Unlock()
+	away := a.hasLink() // the call's on another server (calllink.go): it carries on
+	if away {
+		inCall = false
+	}
 	if inCall {
 		a.stopVoiceSession()
 	}
-	a.e2ee.end()
+	if !away {
+		a.e2ee.end()
+	}
 	a.writeMu.Lock()
 	if inCall {
 		msg, _ := json.Marshal(map[string]string{"type": "leave_voice"})
@@ -1393,6 +1408,11 @@ func (a *App) shutdown(ctx context.Context) {
 		a.ws = nil
 		a.mu.Unlock()
 		a.hangUpAndClose(conn)
+		if a.hasLink() { // a call on another server
+			a.stopVoiceSession()
+			a.e2ee.end()
+			a.closeLink(true)
+		}
 	}()
 	select {
 	case <-done:
@@ -1411,15 +1431,40 @@ func (a *App) wsReader(conn *websocket.Conn) {
 	go keepAlive(conn, done)
 	defer func() {
 		close(done)
-		a.mu.Lock(); if a.ws == conn { a.ws = nil }; a.mu.Unlock()
+		a.mu.Lock()
+		if a.ws == conn { a.ws = nil }
+		var lost *callLink // the call's server's connection, gone by itself
+		if a.link != nil && a.link.ws == conn { lost = a.link }
+		a.mu.Unlock()
+		if _, wasLink := linkConns.LoadAndDelete(conn); wasLink {
+			// The call's server's connection (calllink.go), not the server
+			// on screen: get it back if it dropped by itself.
+			if lost != nil { go a.linkDropped(lost) }
+			return
+		}
 		runtime.EventsEmit(a.ctx, "ws:disconnected")
 	}()
 	for {
 		_, raw, err := conn.ReadMessage()
 		if err != nil { return }
 		_ = conn.SetReadDeadline(time.Now().Add(wsDeadAfter)) // heard from the server: still alive
-		if a.pluginEvent(raw) { // plugins.go
+		if l := a.linkFor(conn); l != nil {
+			a.linkMessage(l, raw) // the call's server, off screen (calllink.go)
 			continue
+		}
+		a.handleMessage(raw)
+	}
+}
+
+// handleMessage handles one message from the server on screen.
+func (a *App) handleMessage(raw []byte) {
+	// With the call on another server (calllink.go), this server's voice
+	// messages only show who's in its channels: its call signalling is
+	// about calls this app isn't in, and must never reach this one.
+	away := a.hasLink()
+	{
+		if a.pluginEvent(raw) { // plugins.go
+			return
 		}
 		var msg serverMsg
 		if err := json.Unmarshal(raw, &msg); err != nil {
@@ -1427,10 +1472,10 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			// not a chat message, and a hello's "reply": true/false doesn't
 			// fit ChatMessage's "reply" (a preview) — so it lands here.
 			var head struct{ Type string `json:"type"` }
-			if json.Unmarshal(raw, &head) == nil && head.Type == "voice_e2ee" {
+			if json.Unmarshal(raw, &head) == nil && head.Type == "voice_e2ee" && !away {
 				a.handleVoiceE2EE(raw)
 			}
-			continue
+			return
 		}
 		switch msg.Type {
 		case "message":
@@ -1460,6 +1505,7 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			}
 			runtime.EventsEmit(a.ctx, "chat:users", usersEvent{Online: msg.Online, Statuses: msg.Presence, All: msg.All, Owner: msg.Owner, Nicknames: msg.Nicknames, GlobalNicknames: msg.GlobalNicknames, Activities: msg.Activities, Bots: msg.Bots})
 		case "voice_removed":
+			if away { break }
 			// No longer allowed in the voice channel we were in (a role or
 			// channel change): the server has taken us out; hang up here.
 			a.stopVoiceSession()
@@ -1468,12 +1514,14 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			a.voiceDeafened.Store(false)
 			runtime.EventsEmit(a.ctx, "voice:removed", msg.DeniedMsg)
 		case "voice_move":
+			if away { break }
 			// A moderator moved us to another voice channel: the server has
 			// already taken us out of this one; the page joins the other.
 			a.stopVoiceSession()
 			a.e2ee.end()
 			runtime.EventsEmit(a.ctx, "voice:move", map[string]string{"board_id": msg.BoardID, "by": msg.By})
 		case "voice_moved":
+			if away { break }
 			// This account joined the call from another device: this one
 			// hangs up (the server has already moved the call there).
 			a.voiceMu.Lock()
@@ -1487,7 +1535,7 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			a.voiceDeafened.Store(false)
 			runtime.EventsEmit(a.ctx, "voice:moved", msg.BoardID)
 		case "roster_changed":
-			a.roster.changed() // roster_app.go
+			a.roster.changed() // roster_app.go (this server's: the link has its own)
 		case "bots_updated":
 			// A bot was added, changed or removed (bots.go): Server → Bots reloads.
 			runtime.EventsEmit(a.ctx, "server:bots")
@@ -1519,18 +1567,18 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			a.text.changed()
 			runtime.EventsEmit(a.ctx, "rooms:updated")
 		case "voice_state":
-			a.e2ee.updateRoster(msg.Channels)
+			if !away { a.e2ee.updateRoster(msg.Channels) }
 			runtime.EventsEmit(a.ctx, "voice:state", voiceStateEvent{Channels: msg.Channels, Reconnecting: msg.Reconnecting, MuteStates: msg.MuteStates, VideoOn: msg.VideoOn, ScreenOn: msg.ScreenOn, ScreenWindow: msg.ScreenWindow, ServerMuted: msg.ServerMuted, ServerDeafened: msg.ServerDeafened})
 		case "voice_e2ee":
-			a.handleVoiceE2EE(raw)
+			if !away { a.handleVoiceE2EE(raw) }
 		case "voice_answer":
-			a.handleVoiceAnswer(msg.SDP)
+			if !away { a.handleVoiceAnswer(msg.SDP) }
 		case "voice_ice":
-			a.handleVoiceICE(msg.Candidate, msg.SDPMid, msg.SDPMLineIndex)
+			if !away { a.handleVoiceICE(msg.Candidate, msg.SDPMid, msg.SDPMLineIndex) }
 		case "voice_renegotiate":
-			a.handleVoiceRenegotiate(msg.SDP)
+			if !away { a.handleVoiceRenegotiate(msg.SDP) }
 		case "voice_screen_low":
-			a.setScreenLowWanted(msg.Height, msg.FPS)
+			if !away { a.setScreenLowWanted(msg.Height, msg.FPS) }
 		case "voice_speaking":
 			runtime.EventsEmit(a.ctx, "voice:peer_speaking", voiceSpeakingEvent{BoardID: msg.BoardID, Username: msg.Username, Speaking: msg.Speaking})
 		case "voice_mute_state":
@@ -2129,6 +2177,12 @@ func (a *App) Disconnect() {
 	a.mu.Unlock()
 	a.text.end()
 	a.hangUpAndClose(conn) // leaving the server is leaving its call too
+	// And a call on another server (back to the server list: nothing open).
+	if a.hasLink() {
+		a.stopVoiceSession()
+		a.e2ee.end()
+		a.closeLink(true)
+	}
 }
 
 // InVoiceCall reports whether this client currently has a call running.

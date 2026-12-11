@@ -116,6 +116,8 @@ export namespace main {
 	    mime: string;
 	    spoiler?: boolean;
 	    missing?: boolean;
+	    width?: number;
+	    height?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Attachment(source);
@@ -128,6 +130,8 @@ export namespace main {
 	        this.mime = source["mime"];
 	        this.spoiler = source["spoiler"];
 	        this.missing = source["missing"];
+	        this.width = source["width"];
+	        this.height = source["height"];
 	    }
 	}
 	export class AudioDevice {
@@ -794,7 +798,63 @@ export namespace main {
 	        this.minutes = source["minutes"];
 	    }
 	}
+	export class KeybindSpec {
+	    id: string;
+	    action: string;
+	    key: string;
+	    mods: string[];
 	
+	    static createFrom(source: any = {}) {
+	        return new KeybindSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.action = source["action"];
+	        this.key = source["key"];
+	        this.mods = source["mods"];
+	    }
+	}
+	export class KeybindSupport {
+	    global: boolean;
+	    mouse: boolean;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KeybindSupport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.global = source["global"];
+	        this.mouse = source["mouse"];
+	        this.reason = source["reason"];
+	    }
+	}
+	
+	export class MediaSupport {
+	    ok: boolean;
+	    convert: boolean;
+	    missing: string[];
+	    install: string;
+	    h264: boolean;
+	    h264Install: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MediaSupport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.convert = source["convert"];
+	        this.missing = source["missing"];
+	        this.install = source["install"];
+	        this.h264 = source["h264"];
+	        this.h264Install = source["h264Install"];
+	    }
+	}
 	export class MemberIdentityView {
 	    known: boolean;
 	    self: boolean;
@@ -907,6 +967,89 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class OutboxFile {
+	    path: string;
+	    name: string;
+	    size: number;
+	    mtime: number;
+	    spoiler?: boolean;
+	    convert?: boolean;
+	    stashed?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new OutboxFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.size = source["size"];
+	        this.mtime = source["mtime"];
+	        this.spoiler = source["spoiler"];
+	        this.convert = source["convert"];
+	        this.stashed = source["stashed"];
+	    }
+	}
+	export class OutboxEntry {
+	    id: string;
+	    board: string;
+	    content: string;
+	    display?: string;
+	    replyTo?: string;
+	    files: OutboxFile[];
+	    created: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new OutboxEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.board = source["board"];
+	        this.content = source["content"];
+	        this.display = source["display"];
+	        this.replyTo = source["replyTo"];
+	        this.files = this.convertValues(source["files"], OutboxFile);
+	        this.created = source["created"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class OutboxFileInfo {
+	    status: string;
+	    size: number;
+	    mtime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new OutboxFileInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.size = source["size"];
+	        this.mtime = source["mtime"];
+	    }
+	}
 	export class OwnProfile {
 	    nickname: string;
 	    bio: string;
@@ -925,6 +1068,28 @@ export namespace main {
 	        this.tint = source["tint"];
 	    }
 	}
+	export class PlayerInfo {
+	    id: string;
+	    duration: number;
+	    width: number;
+	    height: number;
+	    hasVideo: boolean;
+	    hasAudio: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PlayerInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.duration = source["duration"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.hasVideo = source["hasVideo"];
+	        this.hasAudio = source["hasAudio"];
+	    }
+	}
 	
 	export class RendererInfo {
 	    supported: boolean;
@@ -934,6 +1099,8 @@ export namespace main {
 	    reason: string;
 	    envSet: string;
 	    gpus: string;
+	    webkit: string;
+	    legacyAvailable: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new RendererInfo(source);
@@ -948,6 +1115,8 @@ export namespace main {
 	        this.reason = source["reason"];
 	        this.envSet = source["envSet"];
 	        this.gpus = source["gpus"];
+	        this.webkit = source["webkit"];
+	        this.legacyAvailable = source["legacyAvailable"];
 	    }
 	}
 	
@@ -1322,6 +1491,7 @@ export namespace main {
 	    owner: string;
 	    max_upload_mb?: number;
 	    pq_sigs: boolean;
+	    require_join_v2: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ServerInfo(source);
@@ -1338,6 +1508,7 @@ export namespace main {
 	        this.owner = source["owner"];
 	        this.max_upload_mb = source["max_upload_mb"];
 	        this.pq_sigs = source["pq_sigs"];
+	        this.require_join_v2 = source["require_join_v2"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1712,7 +1883,9 @@ export namespace main {
 	    proposals: rosterProposalInfo[];
 	    changes: rosterChangeInfo[];
 	    rejected: number;
+	    rejected_why: string[];
 	    forks: string[];
+	    strict: boolean;
 	    pending_join: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1735,7 +1908,9 @@ export namespace main {
 	        this.proposals = this.convertValues(source["proposals"], rosterProposalInfo);
 	        this.changes = this.convertValues(source["changes"], rosterChangeInfo);
 	        this.rejected = source["rejected"];
+	        this.rejected_why = source["rejected_why"];
 	        this.forks = source["forks"];
+	        this.strict = source["strict"];
 	        this.pending_join = source["pending_join"];
 	    }
 	

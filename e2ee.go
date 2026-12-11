@@ -170,6 +170,9 @@ func (c *callCrypto) begin(board string) {
 	a := c.app
 	a.mu.Lock()
 	me, domain := a.username, a.domain
+	if a.link != nil { // the call's on another server than the one on screen (calllink.go)
+		me, domain = a.link.username, a.link.domain
+	}
 	var idHex string
 	var priv ed25519.PrivateKey
 	if a.account != nil {
@@ -265,7 +268,7 @@ func (c *callCrypto) helloLocked(priv ed25519.PrivateKey, reply bool) map[string
 func (c *callCrypto) keyMsgLocked(user string, p *e2eePeer, k *sendKey) (outMsg, bool) {
 	// Only to someone the signed member list lets into this call
 	// (roster_app.go): anyone else may speak, but can't listen.
-	if !c.app.rosterAllowsCall(p.identityHex, c.board) {
+	if !c.app.callRosterAllowsCall(p.identityHex, c.board) {
 		return outMsg{}, false
 	}
 	box, err := wrapKey(c.ephPriv, c.ephPub, p.eph, p.kem, c.board, c.me, user, k.kid, k.raw)
@@ -442,7 +445,7 @@ func (c *callCrypto) onHelloLocked(m *e2eeMsg) ([]outMsg, bool) {
 		// has it as a bot or plugin (its approvers signed it in): a
 		// reinstalled plugin has a new identity under the same name, and
 		// that's not someone pretending to be it (as keycheck.go).
-		p.changed = !pinIdentity(c.domain, m.From, idHex) && !c.app.rosterIsAutomated(idHex)
+		p.changed = !pinIdentity(c.domain, m.From, idHex) && !c.app.callRosterIsAutomated(idHex)
 		if p.changed {
 			log.Printf("e2ee: WARNING: %s's identity key is different from the one seen before", m.From)
 		}
@@ -701,11 +704,11 @@ func (c *callCrypto) snapshot() e2eeState {
 			s = "unsupported"
 		case p != nil && p.changed:
 			s = "changed"
-		case p != nil && c.app.rosterIsAutomated(p.identityHex) && len(p.keys) > 0:
+		case p != nil && c.app.callRosterIsAutomated(p.identityHex) && len(p.keys) > 0:
 			s = "playonly" // a bot or plugin: its sound reaches you (encrypted), yours never reaches it
-		case p != nil && c.app.rosterIsAutomated(p.identityHex):
+		case p != nil && c.app.callRosterIsAutomated(p.identityHex):
 			s = "waiting" // its key hasn't arrived yet
-		case p != nil && !c.app.rosterAllowsCall(p.identityHex, c.board):
+		case p != nil && !c.app.callRosterAllowsCall(p.identityHex, c.board):
 			s = "unapproved"
 		case p != nil && len(p.keys) > 0:
 			s = "ok"

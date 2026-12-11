@@ -30,6 +30,10 @@ export function BlockedPlugins() {
   return window['go']['main']['App']['BlockedPlugins']();
 }
 
+export function CallIsAway() {
+  return window['go']['main']['App']['CallIsAway']();
+}
+
 export function CameraModes(arg1) {
   return window['go']['main']['App']['CameraModes'](arg1);
 }
@@ -76,6 +80,10 @@ export function ClearSearchCopy() {
 
 export function ClipboardAttachments() {
   return window['go']['main']['App']['ClipboardAttachments']();
+}
+
+export function ClockWarning() {
+  return window['go']['main']['App']['ClockWarning']();
 }
 
 export function CloseWindow() {
@@ -210,6 +218,10 @@ export function EditMessage(arg1, arg2) {
   return window['go']['main']['App']['EditMessage'](arg1, arg2);
 }
 
+export function ExpectServerCertificate(arg1, arg2) {
+  return window['go']['main']['App']['ExpectServerCertificate'](arg1, arg2);
+}
+
 export function ExportAccount(arg1) {
   return window['go']['main']['App']['ExportAccount'](arg1);
 }
@@ -248,6 +260,10 @@ export function FetchUserProfile(arg1) {
 
 export function ForgetBot(arg1) {
   return window['go']['main']['App']['ForgetBot'](arg1);
+}
+
+export function ForgetServerCertificate(arg1) {
+  return window['go']['main']['App']['ForgetServerCertificate'](arg1);
 }
 
 export function GetAboutInfo() {
@@ -378,6 +394,10 @@ export function GetWindowSettings() {
   return window['go']['main']['App']['GetWindowSettings']();
 }
 
+export function GlobalKeybinds() {
+  return window['go']['main']['App']['GlobalKeybinds']();
+}
+
 export function HasAccount() {
   return window['go']['main']['App']['HasAccount']();
 }
@@ -410,12 +430,20 @@ export function JoinWithInvite(arg1, arg2) {
   return window['go']['main']['App']['JoinWithInvite'](arg1, arg2);
 }
 
+export function KeybindEvent(arg1, arg2) {
+  return window['go']['main']['App']['KeybindEvent'](arg1, arg2);
+}
+
 export function KickMember(arg1, arg2, arg3) {
   return window['go']['main']['App']['KickMember'](arg1, arg2, arg3);
 }
 
 export function LeaveVoiceChannel() {
   return window['go']['main']['App']['LeaveVoiceChannel']();
+}
+
+export function LinuxMediaSupport() {
+  return window['go']['main']['App']['LinuxMediaSupport']();
 }
 
 export function ListAccounts() {
@@ -490,6 +518,34 @@ export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
 }
 
+export function OutboxFileStatus(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OutboxFileStatus'](arg1, arg2, arg3);
+}
+
+export function OutboxList() {
+  return window['go']['main']['App']['OutboxList']();
+}
+
+export function OutboxRemove(arg1) {
+  return window['go']['main']['App']['OutboxRemove'](arg1);
+}
+
+export function OutboxSave(arg1) {
+  return window['go']['main']['App']['OutboxSave'](arg1);
+}
+
+export function OutboxStash(arg1, arg2) {
+  return window['go']['main']['App']['OutboxStash'](arg1, arg2);
+}
+
+export function OutboxUnstash(arg1) {
+  return window['go']['main']['App']['OutboxUnstash'](arg1);
+}
+
+export function PauseKeybinds(arg1) {
+  return window['go']['main']['App']['PauseKeybinds'](arg1);
+}
+
 export function PickAccountFile() {
   return window['go']['main']['App']['PickAccountFile']();
 }
@@ -532,6 +588,30 @@ export function PlaySound(arg1, arg2, arg3) {
 
 export function PlayableMedia(arg1, arg2) {
   return window['go']['main']['App']['PlayableMedia'](arg1, arg2);
+}
+
+export function PlayerClose(arg1) {
+  return window['go']['main']['App']['PlayerClose'](arg1);
+}
+
+export function PlayerOpen(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PlayerOpen'](arg1, arg2, arg3);
+}
+
+export function PlayerPause(arg1) {
+  return window['go']['main']['App']['PlayerPause'](arg1);
+}
+
+export function PlayerPlay(arg1, arg2) {
+  return window['go']['main']['App']['PlayerPlay'](arg1, arg2);
+}
+
+export function PlayerSeek(arg1, arg2) {
+  return window['go']['main']['App']['PlayerSeek'](arg1, arg2);
+}
+
+export function PlayerVolume(arg1, arg2) {
+  return window['go']['main']['App']['PlayerVolume'](arg1, arg2);
 }
 
 export function PluginAction(arg1, arg2, arg3, arg4) {
@@ -738,6 +818,10 @@ export function ServerBots() {
   return window['go']['main']['App']['ServerBots']();
 }
 
+export function ServerCertFingerprint() {
+  return window['go']['main']['App']['ServerCertFingerprint']();
+}
+
 export function ServerDeafenMember(arg1, arg2) {
   return window['go']['main']['App']['ServerDeafenMember'](arg1, arg2);
 }
@@ -774,6 +858,14 @@ export function SetDownloadAsk(arg1) {
   return window['go']['main']['App']['SetDownloadAsk'](arg1);
 }
 
+export function SetInputMode(arg1, arg2) {
+  return window['go']['main']['App']['SetInputMode'](arg1, arg2);
+}
+
+export function SetKeybinds(arg1) {
+  return window['go']['main']['App']['SetKeybinds'](arg1);
+}
+
 export function SetLevelMeter(arg1) {
   return window['go']['main']['App']['SetLevelMeter'](arg1);
 }
@@ -808,6 +900,10 @@ export function SetPresence(arg1) {
 
 export function SetRendererMode(arg1) {
   return window['go']['main']['App']['SetRendererMode'](arg1);
+}
+
+export function SetRingLevels(arg1) {
+  return window['go']['main']['App']['SetRingLevels'](arg1);
 }
 
 export function SetScreenPreview(arg1) {
@@ -978,46 +1074,6 @@ export function VideoConversionInfo() {
   return window['go']['main']['App']['VideoConversionInfo']();
 }
 
-export function VideoSendCodec() {
-  return window['go']['main']['App']['VideoSendCodec']();
-}
-
-export function WatchScreen(arg1, arg2) {
-  return window['go']['main']['App']['WatchScreen'](arg1, arg2);
-}
-
-export function SetRingLevels(arg1) {
-  return window['go']['main']['App']['SetRingLevels'](arg1);
-}
-
-export function OutboxFileStatus(arg1, arg2, arg3) {
-  return window['go']['main']['App']['OutboxFileStatus'](arg1, arg2, arg3);
-}
-
-export function OutboxList() {
-  return window['go']['main']['App']['OutboxList']();
-}
-
-export function OutboxRemove(arg1) {
-  return window['go']['main']['App']['OutboxRemove'](arg1);
-}
-
-export function OutboxSave(arg1) {
-  return window['go']['main']['App']['OutboxSave'](arg1);
-}
-
-export function OutboxStash(arg1, arg2) {
-  return window['go']['main']['App']['OutboxStash'](arg1, arg2);
-}
-
-export function OutboxUnstash(arg1) {
-  return window['go']['main']['App']['OutboxUnstash'](arg1);
-}
-
-export function LinuxMediaSupport() {
-  return window['go']['main']['App']['LinuxMediaSupport']();
-}
-
 export function VideoPoster(arg1) {
   return window['go']['main']['App']['VideoPoster'](arg1);
 }
@@ -1026,38 +1082,10 @@ export function VideoPosterFile(arg1) {
   return window['go']['main']['App']['VideoPosterFile'](arg1);
 }
 
-export function PlayerClose(arg1) {
-  return window['go']['main']['App']['PlayerClose'](arg1);
+export function VideoSendCodec() {
+  return window['go']['main']['App']['VideoSendCodec']();
 }
 
-export function PlayerOpen(arg1, arg2, arg3) {
-  return window['go']['main']['App']['PlayerOpen'](arg1, arg2, arg3);
-}
-
-export function PlayerPause(arg1) {
-  return window['go']['main']['App']['PlayerPause'](arg1);
-}
-
-export function PlayerPlay(arg1, arg2) {
-  return window['go']['main']['App']['PlayerPlay'](arg1, arg2);
-}
-
-export function PlayerSeek(arg1, arg2) {
-  return window['go']['main']['App']['PlayerSeek'](arg1, arg2);
-}
-
-export function PlayerVolume(arg1, arg2) {
-  return window['go']['main']['App']['PlayerVolume'](arg1, arg2);
-}
-
-export function ExpectServerCertificate(arg1, arg2) {
-  return window['go']['main']['App']['ExpectServerCertificate'](arg1, arg2);
-}
-
-export function ForgetServerCertificate(arg1) {
-  return window['go']['main']['App']['ForgetServerCertificate'](arg1);
-}
-
-export function ServerCertFingerprint() {
-  return window['go']['main']['App']['ServerCertFingerprint']();
+export function WatchScreen(arg1, arg2) {
+  return window['go']['main']['App']['WatchScreen'](arg1, arg2);
 }
