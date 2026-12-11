@@ -32,6 +32,7 @@ type App struct {
 	ctx              context.Context
 	mu               sync.Mutex
 	writeMu          sync.Mutex
+	connMu           sync.Mutex // one sign-in to a server at a time (connect)
 	ws               *websocket.Conn
 	// link: the call's server while another one's on screen (calllink.go);
 	// nil when there's no call, or it's on ws.
@@ -1075,18 +1076,25 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	// The call's server, while it's off screen: its connection's still
 	// open, so it just comes back on screen (calllink.go).
 	if a.takeBackLink(domain) { return nil }
-	// Leaving the server on screen with a call on it: the connection stays
-	// up as the link, for the call (calllink.go).
-	a.detachCall(domain)
+
+	// Make before break: the server on screen stays connected (and usable)
+	// while the new one's signed in to and its connection opened. Only once
+	// that's worked is the old one closed — or, with your call on it, kept
+	// as the link (calllink.go). A server that's offline costs nothing but
+	// the wait. One sign-in at a time.
+	a.connMu.Lock()
+	defer a.connMu.Unlock()
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.account == nil { return fmt.Errorf("no account unlocked") }
-	if a.ws != nil { linkConns.Store(a.ws, true); a.ws.Close(); a.ws = nil } // closed on purpose (calllink.go): not a drop
+	if a.account == nil { a.mu.Unlock(); return fmt.Errorf("no account unlocked") }
+	priv := a.account.PrivateKey
+	pubHex := hex.EncodeToString(a.account.PublicKey)
+	username := a.account.Username
+	pfpAt, profileAt := a.account.PfpUpdatedAt, a.account.ProfileUpdatedAt
+	a.mu.Unlock()
 
 	// Every step below is bounded (and dropped if the network changes under
-	// it): this holds a.mu, and a request stuck on a dead network used to
-	// hold it — and the reconnect — for minutes. Fresh connections only:
-	// pooled ones may be from before a VPN went on or off (netwatch.go).
+	// it). Fresh connections only: pooled ones may be from before a VPN
+	// went on or off (netwatch.go).
 	ctx, cancel := netAwareContext(connectTimeout)
 	defer cancel()
 	dropPooledConnections()
@@ -1102,15 +1110,15 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	}
 	if !strings.EqualFold(base, normaliseHTTP(domain)) {
 		log.Printf("tls: %s now takes encrypted connections — using %s", domain, base)
+		a.mu.Lock()
 		a.servers = renameSavedServer(a.servers, domain, base)
+		a.mu.Unlock()
 		domain = base
 	}
-	pubHex := hex.EncodeToString(a.account.PublicKey)
 
 	// A server knows a key by the name it first joined with. After the
 	// username is changed (an online account can rename), servers joined
 	// before keep the old one: the server says which, and we join as that.
-	username := a.account.Username
 	var joinResp JoinResponse
 	for attempt := 0; ; attempt++ {
 		// 1. Get a nonce bound to our public key.
@@ -1125,7 +1133,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		// server's bytes on their own (servertls.go).
 		binding, err := joinBinding(base)
 		if err != nil { return err }
-		signature := ed25519.Sign(a.account.PrivateKey, joinMessage(binding, nonce, pubHex))
+		signature := ed25519.Sign(priv, joinMessage(binding, nonce, pubHex))
 
 		// 3. Join with it.
 		joinBody := map[string]interface{}{
@@ -1147,39 +1155,62 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		return err
 	}
 
-	a.domain      = domain
-	a.token       = joinResp.Token
-	a.username    = joinResp.Username
-	a.fingerprint = joinResp.Fingerprint
-	encPresence.Store(joinResp.EncryptedPresence)
-
 	displayName := domain
 	says, joinV2 := false, false
 	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs; joinV2 = info.RequireJoinV2 }
-	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
-	a.rosterWantStrict(joinV2) // and whether its member list should be quantum-safe only (roster_app.go)
-	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, "clock:off", a.ClockWarning()) // this computer's clock, compared with the server's (clock.go)
-	}
-	customName := ""
-	for _, s := range a.servers {
-		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself
-	}
-	a.servers = upsertServer(a.servers, SavedServer{
-		Domain: domain, ServerKey: serverKey, DisplayName: displayName, LastUsername: a.username, CustomName: customName,
-	})
-	saveServers(a.servers)
 
 	// With encrypted statuses the server isn't told yours, not even here.
 	status := a.currentPresence()
 	if joinResp.EncryptedPresence {
 		status = "online"
 	}
-	wsURL := httpToWS(base) + "/ws?token=" + a.token + "&status=" + url.QueryEscape(status)
+	wsURL := httpToWS(base) + "/ws?token=" + joinResp.Token + "&status=" + url.QueryEscape(status)
 	conn, _, err := wsDialer.DialContext(ctx, wsURL, nil)
 	if err != nil { return fmt.Errorf("websocket failed: %w", err) }
 	watchConnection(conn)
-	a.ws = conn
+
+	// ── The new server's connected: switch over ──
+	// The old one goes now: kept as the link if your call's on it, else
+	// closed (on purpose — not reported as a drop).
+	if !a.detachCall(domain) {
+		a.mu.Lock()
+		old := a.ws
+		a.ws = nil
+		a.mu.Unlock()
+		if old != nil {
+			linkConns.Store(old, true)
+			a.writeMu.Lock()
+			_ = old.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, "bye"), time.Now().Add(time.Second))
+			a.writeMu.Unlock()
+			old.Close()
+		}
+	}
+	a.mu.Lock()
+	a.ws          = conn
+	a.domain      = domain
+	a.token       = joinResp.Token
+	a.username    = joinResp.Username
+	a.fingerprint = joinResp.Fingerprint
+	encPresence.Store(joinResp.EncryptedPresence)
+	customName := ""
+	for _, s := range a.servers {
+		if s.Domain == domain { customName = s.CustomName } // keep a name you set yourself
+	}
+	a.servers = upsertServer(a.servers, SavedServer{
+		Domain: domain, ServerKey: serverKey, DisplayName: displayName, LastUsername: joinResp.Username, CustomName: customName,
+	})
+	saveServers(a.servers)
+	a.mu.Unlock()
+
+	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
+	a.rosterWantStrict(joinV2) // and whether its member list should be quantum-safe only (roster_app.go)
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "clock:off", a.ClockWarning()) // this computer's clock, compared with the server's (clock.go)
+		// Before the new connection's first message: the page clears the
+		// old server's members and voice channels now.
+		runtime.EventsEmit(a.ctx, "server:switched", domain)
+	}
 	go a.wsReader(conn)
 	if joinResp.EncryptedPresence {
 		a.startPresence() // your status, sealed (presence.go)
@@ -1187,12 +1218,11 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		go a.announceGame() // what you're playing, to this server too
 	}
 	// Message encryption: publish this account's key, share keys others need.
-	// In its own goroutine: it needs a.mu, which connect holds until it returns.
 	go a.text.begin()
 	go a.roster.begin() // the signed member list: who may be given keys
 	go a.laneClient().begin() // plugin lanes (lanes_app.go)
-	a.sendPfpInfo(a.account.PfpUpdatedAt)
-	a.sendProfileInfo(a.account.ProfileUpdatedAt)
+	a.sendPfpInfo(pfpAt)
+	a.sendProfileInfo(profileAt)
 	pfpIndexStale() // pictures may have changed while not connected (pfpcache.go)
 	return nil
 }
@@ -1256,6 +1286,7 @@ type serverMsg struct {
 	Height        int                 `json:"height"` // voice_screen_low: the smaller version wanted (0: none)
 	Viewers       []string            `json:"viewers"` // voice_screen_viewers: who's watching your screen
 	FPS           int                 `json:"fps"`
+	Keys          map[string]string   `json:"keys"` // voice_state: each person in a call's public key (username → key)
 }
 
 // VoiceStatusEntry is one participant's mute/deafen status, as sent in a
@@ -1275,7 +1306,10 @@ type usersEvent  struct { Online []string `json:"online"`; Statuses map[string]s
 type Activity struct { Name string `json:"name"`; Since string `json:"since"` }
 type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"` }
 type typingEvent struct { Username string `json:"username"`; Typing bool `json:"typing"` }
-type voiceStateEvent struct { Channels map[string][]string `json:"channels"`; Reconnecting map[string][]string `json:"reconnecting"`; MuteStates map[string]MuteState `json:"mute_states"`; VideoOn []string `json:"video_on"`; ScreenOn []string `json:"screen_on"`; ScreenWindow map[string]string `json:"screen_window"`; ServerMuted []string `json:"server_muted"`; ServerDeafened []string `json:"server_deafened"` }
+// Keys: each person in a call's public key; Me: which name in it is this
+// account, found by key (a name is only unique on one server, and a server
+// keeps the name a key first joined with, even after a rename).
+type voiceStateEvent struct { Keys map[string]string `json:"keys,omitempty"`; Me string `json:"me,omitempty"`; Channels map[string][]string `json:"channels"`; Reconnecting map[string][]string `json:"reconnecting"`; MuteStates map[string]MuteState `json:"mute_states"`; VideoOn []string `json:"video_on"`; ScreenOn []string `json:"screen_on"`; ScreenWindow map[string]string `json:"screen_window"`; ServerMuted []string `json:"server_muted"`; ServerDeafened []string `json:"server_deafened"` }
 
 // MuteState is one person's mute/deafen in a voice_state update.
 type MuteState struct {
@@ -1452,6 +1486,10 @@ func (a *App) wsReader(conn *websocket.Conn) {
 			a.linkMessage(l, raw) // the call's server, off screen (calllink.go)
 			continue
 		}
+		a.mu.Lock()
+		current := a.ws == conn
+		a.mu.Unlock()
+		if !current { continue } // a server just switched away from: what it says now is nothing to the page
 		a.handleMessage(raw)
 	}
 }
@@ -1568,7 +1606,7 @@ func (a *App) handleMessage(raw []byte) {
 			runtime.EventsEmit(a.ctx, "rooms:updated")
 		case "voice_state":
 			if !away { a.e2ee.updateRoster(msg.Channels) }
-			runtime.EventsEmit(a.ctx, "voice:state", voiceStateEvent{Channels: msg.Channels, Reconnecting: msg.Reconnecting, MuteStates: msg.MuteStates, VideoOn: msg.VideoOn, ScreenOn: msg.ScreenOn, ScreenWindow: msg.ScreenWindow, ServerMuted: msg.ServerMuted, ServerDeafened: msg.ServerDeafened})
+			runtime.EventsEmit(a.ctx, "voice:state", voiceStateEvent{Keys: msg.Keys, Me: a.meIn(msg.Keys), Channels: msg.Channels, Reconnecting: msg.Reconnecting, MuteStates: msg.MuteStates, VideoOn: msg.VideoOn, ScreenOn: msg.ScreenOn, ScreenWindow: msg.ScreenWindow, ServerMuted: msg.ServerMuted, ServerDeafened: msg.ServerDeafened})
 		case "voice_e2ee":
 			if !away { a.handleVoiceE2EE(raw) }
 		case "voice_answer":

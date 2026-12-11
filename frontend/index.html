@@ -4942,7 +4942,15 @@ function applyVoiceState(payload){
 // joined it with (after a rename, older servers still have the old one),
 // and on any one server a name is one public key — so this is your key
 // there. Nicknames don't come into it: voice lists are by username.
-function callMe(){return state.callAway?.username||state.username;}
+// The server says which name is you by key ("me" on its voice_state): that
+// first, then the name you had there when you left it.
+function callMe(){
+  if(state.callAway)return state.callAway.payload?.me||state.callAway.username||state.username;
+  return lastViewVoice?.me||state.username;
+}
+// The server on screen's own voice channels — without a call on another
+// server (whose people aren't this server's members, even with the same name).
+function viewVoiceChannels(){return state.callAway?(lastViewVoice?.channels||{}):(state.voiceChannels||{});}
 function callIsAwayOn(domain){return !!state.callAway&&bareDomain(state.callAway.domain)===bareDomain(domain);}
 function myVoiceBoard(){return state.voiceHere||null;}
 function voiceElsewhereBoard(){
@@ -5070,33 +5078,22 @@ async function doConnect(domain,serverKey,inviteCode=''){
       }
       domain=resolved;
     }
-    // Clear the previous server's member list *before* connecting: the
-    // server sends the member list the moment the connection opens, which
-    // can arrive while Connect() is still returning — clearing it after
-    // (as this used to) wiped the list that had just come in, leaving the
-    // from: suggestions empty and everyone's status dots offline until the
-    // next join/leave.
-    // Your call, if you're in one on the server being left: it stays up
-    // (calllink.go) — or, picking the call's server again, comes back.
-    if(callIsAwayOn(domain)){state.callAway=null;}
-    else if(switching&&!state.callAway&&state.voiceHere&&!voiceRejoin&&bareDomain(state.domain)!==bareDomain(domain)){
+    // Make before break: the server on screen stays up, and on screen,
+    // while this one's signed in to. Go switches over only once it's
+    // connected ("server:switched", onServerSwitched); if it can't be
+    // reached, nothing changes here. What happens to your call then:
+    let keepCall=null;
+    if(!callIsAwayOn(domain)&&switching&&!state.callAway&&state.voiceHere&&!voiceRejoin&&bareDomain(state.domain)!==bareDomain(domain)){
       const b=findBoardLocal(state.voiceHere);
-      state.callAway={domain:state.domain,serverName:state.serverName,username:state.username,boardId:state.voiceHere,boardName:b?.name||'',payload:lastViewVoice};
+      keepCall={domain:state.domain,serverName:state.serverName,username:callMe(),boardId:state.voiceHere,boardName:b?.name||''};
     }
-    if(switching)leaveServerView();
-    lastViewVoice=null;
-    state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;
-    // Same for who's in which call: the server sends that the moment you
-    // connect too, so the previous server's list is cleared now, not after.
-    state.voiceChannels={};state.voiceReconnecting={};state.voiceSpeaking={};
-    // A fresh connection (app just started, or you picked this server)
-    // has no call running here — so if the server still lists us in one,
-    // that's left over from a crashed/closed app: clear it (see voice:state).
-    state.clearStaleVoice=true;
+    pendingSwitch={domain,back:callIsAwayOn(domain),keepCall,done:false};
     if(inviteCode)await window.go.main.App.JoinWithInvite(domain,inviteCode);
     else await window.go.main.App.Connect(domain,serverKey);
   }
-  catch(err){toast(String(err),true);renderServerRail();throw err;}
+  catch(err){pendingSwitch=null;toast(String(err),true);renderServerRail();throw err;}
+  if(pendingSwitch&&!pendingSwitch.done)onServerSwitched(); // (its event may come after this)
+  pendingSwitch=null;
   // The call was to stay up on its own connection, but Go couldn't keep it
   // (its server's connection was already down): it's over.
   if(state.callAway&&!(await window.go.main.App.CallIsAway().catch(()=>false))){
@@ -5155,18 +5152,33 @@ async function railOpen(s){
   if(railBusy)return;
   if(bareDomain(s.domain)===bareDomain(state.domain)&&state.wsConnected)return; // already on screen
   railBusy=s.domain;renderServerRail();
-  const prev=state.wsConnected?state.domain:'';
-  try{await doConnect(s.domain,s.server_key);}
-  catch{
-    // Couldn't open it: back to the call's server if you're in a call on
-    // one, else to where you were, rather than sit on a closed connection.
-    const back=state.callAway?.domain||prev;
-    if(back){try{await doConnect(back,(state.servers||[]).find(x=>bareDomain(x.domain)===bareDomain(back))?.server_key||'');}catch{}}
-  }
+  // If it can't be reached, the server you're on just stays on screen.
+  try{await doConnect(s.domain,s.server_key);}catch{}
   finally{railBusy=null;renderServerRail();}
 }
-// The server on screen is being left for another (doConnect): what goBack
-// tidies, except the connection itself (Go swaps it) and your call.
+// What doConnect's opening, until Go has switched to it.
+let pendingSwitch=null;
+// Go has the new server's connection and has let go of the old one (and
+// kept your call on it, if you were in one): clear the old server's members
+// and voice channels now — the new one sends its own the moment it starts,
+// right after this.
+function onServerSwitched(){
+  const p=pendingSwitch;
+  if(!p||p.done)return;
+  p.done=true;
+  if(p.back)state.callAway=null; // the call's server, on screen again
+  else if(p.keepCall)state.callAway={...p.keepCall,payload:lastViewVoice}; // your call stays up on it
+  leaveServerView();
+  lastViewVoice=null;
+  state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;
+  state.voiceChannels={};state.voiceReconnecting={};state.voiceSpeaking={};
+  // A fresh connection has no call running here — so if the server still
+  // lists us in one, that's left over from a crashed/closed app: clear it
+  // (see applyVoiceState).
+  state.clearStaleVoice=true;
+}
+// The server on screen is being left for another (onServerSwitched): what
+// goBack tidies, except the connection itself (Go swaps it) and your call.
 function leaveServerView(){
   rosterLastState='';rosterWaitingCount=0;rosterForksSeen.clear();closeRosterModal();
   rosterPendingSeen=-1;document.getElementById('roster-pending')?.classList.add('hidden');
@@ -10361,7 +10373,7 @@ function customStatusHTML(cs){
 // Who's in a call and sharing comes from voice_state; the shared window's
 // title from their encrypted status (activity.go).
 function voiceBoardOf(user){
-  for(const [id,users] of Object.entries(state.voiceChannels||{}))if((users||[]).includes(user))return id;
+  for(const [id,users] of Object.entries(viewVoiceChannels()))if((users||[]).includes(user))return id;
   return '';
 }
 function voiceBoardName(id){
@@ -10921,7 +10933,7 @@ function openVoiceUserMenu(user,x,y){
 // Moderating someone in a call — server mute/deafen, move, disconnect —
 // when your roles allow it and theirs are lower (the server checks too).
 function voiceBoardOf(user){
-  for(const [b,users] of Object.entries(state.voiceChannels||{}))if((users||[]).includes(user))return b;
+  for(const [b,users] of Object.entries(viewVoiceChannels()))if((users||[]).includes(user))return b;
   return null;
 }
 function voiceBoardsList(){
@@ -16631,6 +16643,7 @@ function init(){
   window.runtime.EventsOn('rooms:updated',()=>refreshRoomsAndBoards());
   // The server on screen's voice channels, and (calllink.go) the call's
   // server's while it's off screen: the page sees them together.
+  window.runtime.EventsOn('server:switched',()=>onServerSwitched());
   window.runtime.EventsOn('voice:state',payload=>{lastViewVoice=payload;applyVoiceState(mergedVoice());});
   window.runtime.EventsOn('call:state',payload=>{
     if(!state.callAway)return;

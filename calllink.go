@@ -31,6 +31,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -141,6 +142,26 @@ func (a *App) linkAuth(rc *rosterClient) (domain, token string, ok bool) {
 		return a.link.domain, a.link.token, true
 	}
 	return "", "", false
+}
+
+// meIn: which name in a voice_state's keys (username → public key) is this
+// account ("" if none, or the server's too old to send keys).
+func (a *App) meIn(keys map[string]string) string {
+	a.mu.Lock()
+	var mine string
+	if a.account != nil {
+		mine = hex.EncodeToString(a.account.PublicKey)
+	}
+	a.mu.Unlock()
+	if mine == "" {
+		return ""
+	}
+	for u, k := range keys {
+		if strings.EqualFold(k, mine) {
+			return u
+		}
+	}
+	return ""
 }
 
 // CallIsAway reports whether the call is on another server than the one on
@@ -259,6 +280,7 @@ func (a *App) takeBackLink(domain string) bool {
 		old.Close()
 	}
 	log.Printf("call: back on %s, the call's server — using the call's connection", l.domain)
+	runtime.EventsEmit(a.ctx, "server:switched", l.domain) // the page clears the other server's members first
 
 	// What connect does for a new connection, except the socket itself
 	// (its reader's been running all along) and the call's keys (it's the
@@ -390,7 +412,7 @@ func (a *App) linkMessage(l *callLink, raw []byte) {
 		l.voiceState = raw
 		a.mu.Unlock()
 		a.e2ee.updateRoster(msg.Channels)
-		runtime.EventsEmit(a.ctx, "call:state", voiceStateEvent{Channels: msg.Channels, Reconnecting: msg.Reconnecting, MuteStates: msg.MuteStates, VideoOn: msg.VideoOn, ScreenOn: msg.ScreenOn, ScreenWindow: msg.ScreenWindow, ServerMuted: msg.ServerMuted, ServerDeafened: msg.ServerDeafened})
+		runtime.EventsEmit(a.ctx, "call:state", voiceStateEvent{Keys: msg.Keys, Me: a.meIn(msg.Keys), Channels: msg.Channels, Reconnecting: msg.Reconnecting, MuteStates: msg.MuteStates, VideoOn: msg.VideoOn, ScreenOn: msg.ScreenOn, ScreenWindow: msg.ScreenWindow, ServerMuted: msg.ServerMuted, ServerDeafened: msg.ServerDeafened})
 	case "voice_answer":
 		a.handleVoiceAnswer(msg.SDP)
 	case "voice_ice":
