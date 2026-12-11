@@ -504,6 +504,13 @@ img.plug-ico { border-radius:4px; }
 .sip-bots-btn .ic { width:16px; height:16px; }
 .owner-crown .ic { width:14px; height:14px; }
 #room-list { flex:1; overflow-y:auto; padding:8px 0; }
+/* Things you click, not text to copy: the channel list (categories,
+   channels, who's in voice), the server rail and every server icon — a
+   server's letter is a picture of a letter. Nothing in them highlights,
+   drags as text, or gets picked up by a drag that started nearby. */
+#room-list, #server-rail, .server-icon, #sidebar-header .server-name { -webkit-user-select:none; user-select:none; -webkit-user-drag:none; }
+#room-list *, #server-rail *, .server-icon * { -webkit-user-select:none; user-select:none; -webkit-user-drag:none; }
+#room-list input, #room-list textarea { -webkit-user-select:text; user-select:text; } /* (renaming a channel in place) */
 .room-header { padding:6px 8px 4px 12px; font-size:.79rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); display:flex; align-items:center; gap:4px; cursor:pointer; border-radius:4px; margin:0 4px; }
 .room-header:hover { color:var(--text); background:var(--bg-light); }
 /* Owner rearranging the sidebar (see SIDEBAR DRAG) */
