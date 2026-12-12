@@ -143,6 +143,9 @@ func (a *App) hideToTray() {
 	rememberPlacement()
 	trayShow(a, true)
 	runtime.WindowHide(a.ctx)
+	// Closed to the tray: out of a call, the page signs off its server so
+	// you show as offline, and comes back when the window does.
+	runtime.EventsEmit(a.ctx, "window:tray")
 }
 
 // showWindow brings the window back (the tray icon, or starting Chriscord
@@ -157,4 +160,5 @@ func (a *App) showWindow() {
 		runtime.WindowMaximise(a.ctx)
 	}
 	bringToFront()
+	runtime.EventsEmit(a.ctx, "window:shown") // back from the tray: connect again if it signed off
 }

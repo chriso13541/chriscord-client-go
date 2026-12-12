@@ -58,10 +58,14 @@ type presencePlain struct {
 	V bool   `json:"v,omitempty"` // this device is in a call
 	W string `json:"w,omitempty"` // the window this device is sharing in the call (activity.go)
 	L string `json:"l,omitempty"` // the newest chriscord.app log head this app has checked (translog.go)
+	M bool   `json:"m,omitempty"` // this device is a phone (the iOS app sets it)
 	P string `json:"p"`           // padding
 }
 
-type peerPresence struct{ status, game, since, custom, emoji, window string }
+type peerPresence struct {
+	status, game, since, custom, emoji, window string
+	mobile                                     bool // they're only here on a phone (shown as a phone, not a dot)
+}
 
 // devicePresence is one of someone's devices' status. Someone signed in on
 // two computers has two, and the member list shows one person: see
@@ -70,6 +74,7 @@ type devicePresence struct {
 	status, game, since, custom, emoji, customAt string
 	window                                       string // the window they're sharing ("" for none, or a whole screen)
 	inCall                                       bool
+	mobile                                       bool // a phone (the iOS app)
 }
 
 var presenceState struct {
@@ -310,7 +315,7 @@ func (a *App) openPresence(user, device, blob string) bool {
 			presenceState.peers[user] = map[string]devicePresence{}
 		}
 		presenceState.peers[user][device] = devicePresence{status: p.S, game: cleanGameName(p.G), since: p.T,
-			custom: cleanGameName(p.C), emoji: cleanEmoji(p.E), customAt: p.K, inCall: p.V, window: cleanGameName(p.W)}
+			custom: cleanGameName(p.C), emoji: cleanEmoji(p.E), customAt: p.K, inCall: p.V, window: cleanGameName(p.W), mobile: p.M}
 	}
 	presenceState.mu.Unlock()
 	return true
@@ -374,6 +379,16 @@ func mergeDevices(devs map[string]devicePresence) (peerPresence, bool) {
 	default:
 		out.status = "idle"
 	}
+	// Shown as a phone when every device that makes their status is one:
+	// on their phone only, or their computer's away and their phone isn't
+	// (like Discord's).
+	out.mobile = true
+	for _, d := range devs {
+		if d.status == out.status && !d.mobile {
+			out.mobile = false
+			break
+		}
+	}
 	out.game, out.since = best.game, best.since
 	if newestCustom != nil {
 		out.custom, out.emoji = newestCustom.custom, newestCustom.emoji
@@ -418,7 +433,8 @@ func (a *App) emitUsers() {
 		return
 	}
 	ev := usersEvent{All: m.All, Owner: m.Owner, Nicknames: m.Nicknames, GlobalNicknames: m.GlobalNicknames, Bots: m.Bots,
-		Statuses: map[string]string{}, Activities: map[string]Activity{}, Custom: map[string]CustomStatusView{}, Sharing: map[string]string{}}
+		Statuses: map[string]string{}, Activities: map[string]Activity{}, Custom: map[string]CustomStatusView{}, Sharing: map[string]string{},
+		Mobile: []string{}}
 	waiting := false
 	for _, u := range m.Online {
 		p, known := mergeDevices(presenceState.peers[u])
@@ -442,6 +458,9 @@ func (a *App) emitUsers() {
 		}
 		ev.Online = append(ev.Online, u)
 		ev.Statuses[u] = p.status
+		if p.mobile {
+			ev.Mobile = append(ev.Mobile, u)
+		}
 		if p.game != "" {
 			ev.Activities[u] = Activity{Name: p.game, Since: p.since}
 		}
