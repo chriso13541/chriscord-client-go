@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// Working out what game you're playing is Windows-only for now.
+// Working out what game you're playing: Windows (games_windows.go) and
+// Linux (games_linux.go) only, for now.
 
 const gameDetectionSupported = false
 

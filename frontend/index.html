@@ -3049,7 +3049,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
       <p class="settings-hint" style="margin-top:0" id="sys-tray-hint">Closing the window keeps Chriscord running — still in your call, still getting messages — with an icon by the clock. Click it to open Chriscord again; right-click it to quit.</p>
       <label class="settings-label">Activity</label>
       <label class="check-row"><input type="checkbox" id="sys-game"> Show what game you’re playing</label>
-      <p class="settings-hint" style="margin-top:0" id="sys-game-hint">Shows “Playing …” by your name while a game is open. Only games count — installed through Steam, Epic, GOG, the Xbox app, EA, Ubisoft, Riot or Battle.net, or a few well-known ones — never your browser or other apps.</p>
+      <p class="settings-hint" style="margin-top:0" id="sys-game-hint">Shows “Playing …” by your name while a game is open. Only games count — installed through Steam, Epic, GOG, the Xbox app, EA, Ubisoft, Riot or Battle.net (on Linux: Steam and Proton, Heroic or Legendary for Epic and GOG), Minecraft, or a few well-known ones — never your browser or other apps.</p>
       <div class="sys-now idle" id="sys-now"><svg class="ic" aria-hidden="true"><use href="#ic-sports_esports"/></svg><span>Nothing detected right now.</span></div>
       <div class="sys-games-head"><label class="settings-label">Your games</label><button class="settings-secondary-btn" type="button" id="sys-games-add"><svg class="ic" aria-hidden="true"><use href="#ic-add"/></svg>Add a game</button></div>
       <p class="settings-hint" style="margin:4px 0 0">Add a program that isn’t found by itself, call a game something else, or hide one you’d rather not show (the eye).</p>
@@ -6325,7 +6325,7 @@ async function renderSystemSettings(){
   try{g=await window.go.main.App.GetGameActivity();}catch{}
   const game=document.getElementById('sys-game');
   game.checked=!!g.enabled;game.disabled=!g.supported;
-  if(!g.supported)document.getElementById('sys-game-hint').textContent='Finding what you\u2019re playing is only available on Windows for now.';
+  if(!g.supported)document.getElementById('sys-game-hint').textContent='Finding what you\u2019re playing is only available on Windows and Linux for now.';
   document.getElementById('sys-games-add').disabled=!g.supported;
   renderNowPlaying(g.supported?g.current:null);
   try{renderCustomGames(await window.go.main.App.GetCustomGames());}catch{}
@@ -6335,7 +6335,7 @@ async function renderSystemSettings(){
 function renderNowPlaying(name){
   const el=document.getElementById('sys-now');if(!el)return;
   el.classList.toggle('idle',!name);
-  el.innerHTML=icon('sports_esports')+(name===null?'<span>Finding games is only available on Windows for now.</span>'
+  el.innerHTML=icon('sports_esports')+(name===null?'<span>Finding games is only available on Windows and Linux for now.</span>'
     :name?`<span>Playing <b>${esc(name)}</b> right now</span>`:'<span>No game detected right now.</span>');
 }
 // Your games (games.go): each with its icon, a name you can change, an eye
@@ -6390,7 +6390,7 @@ async function openAddGame(){
   const draw=()=>{
     const q=search.value.trim().toLowerCase();
     const shown=progs.filter(p=>!q||p.name.toLowerCase().includes(q)||(p.title||'').toLowerCase().includes(q)||p.path.toLowerCase().includes(q));
-    if(!shown.length){listEl.innerHTML=`<div class="ga-empty">${progs.length?'Nothing open matches.':'No programs with a window open.'}</div>`;return;}
+    if(!shown.length){listEl.innerHTML=`<div class="ga-empty">${progs.length?'Nothing open matches.':'No programs open.'}</div>`;return;}
     listEl.innerHTML=shown.map((p,i)=>{
       const badge=added.has(p.path.toLowerCase())?'<span class="ga-badge">Added</span>':p.detected?`<span class="ga-badge found" title="Already shown as ${esc(p.detected)} without adding it">Found</span>`:'';
       return `<button type="button" class="ga-item" data-i="${progs.indexOf(p)}">${gameIconHTML(p.icon)}<span class="ga-text"><span class="ga-name">${esc(p.name)}</span><span class="ga-sub">${esc(p.detected?`Shown as ${p.detected}`:(p.title&&p.title!==p.name?p.title:p.path))}</span></span>${badge}</button>`;

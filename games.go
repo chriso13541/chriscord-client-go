@@ -3,7 +3,7 @@ package main
 // games.go — "Playing …" by your name.
 //
 // Every so often (gameCheckEvery) this looks at the programs you have open
-// and works out whether one is a game (games_windows.go): only programs
+// and works out whether one is a game (games_windows.go, games_linux.go): only programs
 // that are installed as games — through Steam, Epic, GOG, the Xbox app, EA,
 // Ubisoft, Riot, Battle.net, or a short list of well-known ones — never a
 // browser or anything else. When that changes it tells the server
@@ -15,6 +15,7 @@ package main
 
 import (
 	"errors"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -243,10 +244,11 @@ func (a *App) SetCustomGameHidden(path string, hidden bool) ([]CustomGame, error
 
 // PickGameProgram asks for a program file to add.
 func (a *App) PickGameProgram() (string, error) {
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:   "Choose the game's program",
-		Filters: []runtime.FileFilter{{DisplayName: "Programs", Pattern: "*.exe"}},
-	})
+	opts := runtime.OpenDialogOptions{Title: "Choose the game's program"}
+	if goruntime.GOOS == "windows" {
+		opts.Filters = []runtime.FileFilter{{DisplayName: "Programs", Pattern: "*.exe"}}
+	} // (Linux: any file — a native game's program has no extension; a Proton or Wine game's is its .exe)
+	return runtime.OpenFileDialog(a.ctx, opts)
 }
 
 // cleanGameName: trimmed, no control characters, at most 128 characters.

@@ -62,7 +62,8 @@ var gameFolderMarkers = []string{
 	`\riot games\`,
 	`\gog galaxy\games\`,
 	`\itch\apps\`,
-	`\epic games\`, // when the Epic manifests can't be read
+	`\epic games\`,   // when the Epic manifests can't be read
+	`\games\heroic\`, // Heroic's own install folder (Linux), when its lists can't be read
 }
 
 // Not games, though installed like them (lowercase; a name starting with
@@ -163,6 +164,9 @@ var (
 )
 
 func steamGameName(steamapps, dir string) string {
+	if filepath.Separator == '/' { // identifyGame works in backslashes; Linux's files don't
+		steamapps = strings.ReplaceAll(steamapps, `\`, "/")
+	}
 	key := strings.ToLower(steamapps)
 	steamCache.mu.Lock()
 	defer steamCache.mu.Unlock()
@@ -251,6 +255,7 @@ func epicGameName(lowerPath string) (name string, ok bool) {
 var gogCache sync.Map // folder → name ("" for none)
 
 func gogGameName(path string) string {
+	path = strings.ReplaceAll(path, "/", `\`) // (from Linux too: worked on in backslashes, like identifyGame)
 	dir := path[:strings.LastIndex(path, `\`)+1]
 	for i := 0; i < 4 && len(dir) > 3; i++ { // the program's folder and up to 3 above, not a drive root
 		dir = strings.TrimRight(dir, `\`)
@@ -260,7 +265,7 @@ func gogGameName(path string) string {
 			}
 		} else {
 			name := ""
-			files, _ := filepath.Glob(dir + `\goggame-*.info`)
+			files, _ := filepath.Glob(nativePath(dir + `\goggame-*.info`))
 			for _, f := range files {
 				var info struct {
 					Name string `json:"name"`
@@ -282,6 +287,14 @@ func gogGameName(path string) string {
 		dir = dir[:k+1]
 	}
 	return ""
+}
+
+// nativePath: a backslashed path (identifyGame's) as this system writes it.
+func nativePath(p string) string {
+	if filepath.Separator == '/' {
+		return strings.ReplaceAll(p, `\`, "/")
+	}
+	return p
 }
 
 // chooseGame picks one of the games running: the one in front, else the one
