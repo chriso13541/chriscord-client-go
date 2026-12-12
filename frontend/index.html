@@ -178,11 +178,31 @@ body.dragging-server, body.dragging-server * { cursor:grabbing !important; user-
 #server-rail .rail-sep { width:50%; height:2px; border-radius:1px; background:var(--border); flex-shrink:0; }
 #server-rail .rail-add { width:var(--rail-icon); height:var(--rail-icon); border-radius:50%; border:none; background:var(--bg-mid); color:var(--green); cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:border-radius .15s, background .15s; }
 #server-rail .rail-add:hover { border-radius:30%; background:var(--green); color:#fff; }
-#server-rail.collapsed { width:14px; cursor:pointer; }
-#server-rail.collapsed:hover { background:var(--bg-mid); }
-#server-rail.collapsed .rail-scroll, #server-rail.collapsed > .resize-handle { display:none; }
-#server-rail.collapsed .rail-toggle { width:14px; margin:6px 0 0; padding:0; }
-#server-rail.collapsed .rail-toggle .ic { transform:none; width:14px; height:14px; }
+/* Opening and closing glide (setRailCollapsed): "narrow" is the strip's
+   width, from the moment it starts closing; "collapsed" (the ledge) comes
+   once it's there. "animating" only while it moves, so dragging its edge
+   to resize stays instant. */
+#server-rail.animating { transition:width .2s cubic-bezier(.2,.8,.2,1); }
+#server-rail .rail-scroll { transition:opacity .14s ease; }
+#server-rail.narrow { width:14px; cursor:pointer; }
+#server-rail.narrow .rail-scroll { opacity:0; pointer-events:none; }
+#server-rail.narrow > .resize-handle { display:none; }
+#server-rail.narrow:not(.collapsed) .rail-toggle { opacity:0; }
+#server-rail.collapsed .rail-toggle { animation:rail-ledge-in .14s ease; }
+@keyframes rail-ledge-in { from { opacity:0; } to { opacity:1; } }
+#sidebar-header { transition:padding-left .2s cubic-bezier(.2,.8,.2,1); }
+/* Collapsed, the strip is an upside-down L: at the very top (level with the
+   top of the window) it juts out a little to the right, and that ledge
+   holds the arrow — part of the strip, not a button over it. Its edge runs
+   down the strip, curves out under the ledge (::after) and round its
+   corner up to the top. The channel list's title moves over to clear it. */
+#server-rail.collapsed .rail-toggle { position:absolute; left:0; top:0; z-index:40; width:30px; height:30px; margin:0; padding:0 0 0 12px; background:var(--bg-darkest); border:none; border-right:1px solid var(--border); border-bottom:1px solid var(--border); border-radius:0 0 10px 0; color:var(--text-muted); overflow:visible; }
+#server-rail.collapsed:hover .rail-toggle { color:var(--text-strong); } /* (the strip and ledge stay one colour: one shape) */
+#server-rail.collapsed .rail-toggle .ic { transform:none; width:15px; height:15px; }
+/* (the ledge's bottom edge only past the strip: none across the strip) */
+#server-rail.collapsed .rail-toggle::before { content:''; position:absolute; left:0; bottom:-1px; width:21px; height:1px; background:var(--bg-darkest); pointer-events:none; }
+#server-rail.collapsed .rail-toggle::after { content:''; position:absolute; left:13px; top:30px; width:9px; height:8px; pointer-events:none; background:radial-gradient(circle at 100% 100%, transparent 7.5px, var(--border) 7.5px, var(--border) 8.5px, var(--bg-darkest) 8.5px); }
+#server-rail.collapsed + #sidebar #sidebar-header, #server-rail.collapsed + #sidebar #sidebar-header.has-banner { padding-left:28px; }
 
 /* Sidebar */
 #sidebar { width:var(--sidebar-w); background:var(--bg-dark); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; position:relative; }
@@ -5240,21 +5260,33 @@ async function endRailDrag(e){
 }
 
 // Collapsed: a thin strip; clicking it (or its arrow) opens it again.
-function setRailCollapsed(on){
+// Glides open or shut (instant: as the app starts, already as it was left).
+function setRailCollapsed(on,instant=false){
   const rail=document.getElementById('server-rail');if(!rail)return;
-  rail.classList.toggle('collapsed',on);
+  clearTimeout(rail._railTimer);
+  const settle=()=>{
+    rail.classList.remove('animating');
+    window.dispatchEvent(new Event('resize')); // its width changed: the other panels may have room again
+  };
+  if(!instant)rail.classList.add('animating');
+  if(on){
+    rail.classList.add('narrow');
+    if(instant){rail.classList.add('collapsed');settle();}
+    else rail._railTimer=setTimeout(()=>{rail.classList.add('collapsed');settle();},200);
+  }else{
+    rail.classList.remove('collapsed','narrow');
+    if(instant)settle();else rail._railTimer=setTimeout(settle,200);
+  }
   const t=document.getElementById('rail-toggle');
   t.title=on?'Show the server list':'Hide the server list';
   try{on?localStorage.setItem('railCollapsed','1'):localStorage.removeItem('railCollapsed');}catch{}
-  // Its width changed: the other panels may have room again.
-  window.dispatchEvent(new Event('resize'));
 }
 function initServerRail(){
   const rail=document.getElementById('server-rail');if(!rail)return;
   let saved=false;try{saved=localStorage.getItem('railCollapsed')==='1';}catch{}
-  setRailCollapsed(saved);
-  document.getElementById('rail-toggle').addEventListener('click',e=>{e.stopPropagation();setRailCollapsed(!rail.classList.contains('collapsed'));});
-  rail.addEventListener('click',()=>{if(rail.classList.contains('collapsed'))setRailCollapsed(false);});
+  setRailCollapsed(saved,true);
+  document.getElementById('rail-toggle').addEventListener('click',e=>{e.stopPropagation();setRailCollapsed(!rail.classList.contains('narrow'));});
+  rail.addEventListener('click',()=>{if(rail.classList.contains('narrow'))setRailCollapsed(false);});
 }
 async function railOpen(s){
   if(railBusy)return;
@@ -14690,7 +14722,7 @@ function setPanelWidth(name,w,save=true){
   // Never squeeze the chat below its minimum (in CSS px — the zoom divides out).
   // Everything else beside the chat, as it's showing now.
   const shown={
-    rail:document.getElementById('server-rail')?.classList.contains('collapsed')?14:panelWidth('rail'),
+    rail:document.getElementById('server-rail')?.classList.contains('narrow')?14:panelWidth('rail'),
     sidebar:panelWidth('sidebar'),
     members:document.getElementById('members-panel').classList.contains('collapsed')?0:panelWidth('members'),
   };

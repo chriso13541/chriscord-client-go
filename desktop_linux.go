@@ -14,7 +14,8 @@ package main
 //	~/.local/share/icons/hicolor/{64x64,128x128,256x256,512x512}/apps/chriscord.png
 //
 // Exec points at this program — or at the launcher, when it was installed
-// by one (update.go), so the menu entry updates first. Files are only
+// by one (update.go), so the menu entry updates first. Another copy (a
+// test build) doesn't take the entry over from an installed launcher. Files are only
 // rewritten when they'd change (Chriscord moved, a new icon). It also puts
 // Chriscord in the app menu / Activities search.
 //
@@ -97,8 +98,19 @@ func installDesktopEntry() error {
 	stamp := filepath.Join(chriscordConfigDir(), "desktop-icon.id") // which icon was installed
 	sum := sha256.Sum256(linuxAppIcon)
 	iconID := hex.EncodeToString(sum[:8])
-	if old, err := os.ReadFile(entryPath); err == nil && string(old) == entry {
+	old, oldErr := os.ReadFile(entryPath)
+	if oldErr == nil && string(old) == entry {
 		if id, err := os.ReadFile(stamp); err == nil && string(id) == iconID && fileExists(iconPath(512)) {
+			return nil
+		}
+	}
+	// A copy that isn't the installed one (a test build run from its
+	// build folder, say) leaves the menu entry alone while it starts an
+	// installed launcher that's still there: the menu keeps opening the
+	// installed, updated Chriscord.
+	if target == exe && oldErr == nil {
+		if other := desktopEntryTryExec(string(old)); other != "" && other != target &&
+			filepath.Base(other) == launcherExeName && fileExists(other) {
 			return nil
 		}
 	}
@@ -118,6 +130,17 @@ func installDesktopEntry() error {
 	}
 	writeIfChanged(stamp, []byte(iconID), 0644)
 	return writeIfChanged(entryPath, []byte(entry), 0644)
+}
+
+// desktopEntryTryExec: the program a .desktop entry says it starts (its
+// TryExec line), or "".
+func desktopEntryTryExec(entry string) string {
+	for _, line := range strings.Split(entry, "\n") {
+		if v, ok := strings.CutPrefix(line, "TryExec="); ok {
+			return strings.ReplaceAll(strings.TrimSpace(v), `\\`, `\`)
+		}
+	}
+	return ""
 }
 
 func fileExists(p string) bool {
