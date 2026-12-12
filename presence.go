@@ -192,13 +192,19 @@ func (a *App) publishPresence() {
 	// look at the server each minute (who's a member, does it need a new
 	// generation) would be needless work for it; every few minutes is
 	// enough. Otherwise the full way (sealWith fetches, and makes a new
-	// generation when someone's left).
+	// generation when someone's left) to bring the key up to date, then
+	// sealed as the cached way again: sealWith's own blob carries the
+	// message signature and member-list head, which push a padded status
+	// past the server's 4096 limit, and the server drops it silently (so a
+	// fresh connection's first status never reached anyone).
 	blob, ok := a.text.sealCached(presenceKeyID, string(data), presenceKeyRecheck)
-	var err error
 	if !ok {
-		blob, err = a.text.sealWith(presenceKeyID, string(data), nil, nil)
+		if _, err := a.text.sealWith(presenceKeyID, string(data), nil, nil); err != nil {
+			return // no key yet / not connected: the next one tries again
+		}
+		blob, ok = a.text.sealCached(presenceKeyID, string(data), presenceKeyRecheck)
 	}
-	if err != nil || blob == "" {
+	if !ok || blob == "" {
 		return // no key yet / not connected: the next one tries again
 	}
 	a.sendWS(map[string]interface{}{"type": "presence", "blob": blob})
