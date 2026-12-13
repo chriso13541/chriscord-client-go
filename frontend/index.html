@@ -4831,7 +4831,9 @@ function applyServerIcon(el,domain){
 function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);}
 const iconChecks=new Map(); // domain → in-flight check, so re-renders don't pile up requests
 function refreshServerIcon(domain,info){
-  if(iconChecks.has(domain))return iconChecks.get(domain);
+  // A check already running started from older information: let it finish,
+  // then look again with this (the server said its look just changed).
+  if(iconChecks.has(domain))return info?iconChecks.get(domain).then(()=>refreshServerIcon(domain,info)):iconChecks.get(domain);
   const job=(async()=>{
     try{
       info=info||await withTimeout(window.go.main.App.GetServerInfo(domain),5000);
@@ -4856,6 +4858,19 @@ function refreshServerIcon(domain,info){
   iconChecks.set(domain,job);
   return job;
 }
+
+// Every server's icon, now and then: the one you're on says when its look
+// changes (server_updated), but the others in your list can't, so they're
+// asked every 10 minutes and when the window comes back to the front (at
+// most every 2) — rather than only when the server list is first drawn.
+let iconsCheckedAt=Date.now();
+function refreshAllServerIcons(){
+  iconsCheckedAt=Date.now();
+  (state.servers||[]).forEach(s=>refreshServerIcon(s.domain));
+}
+setInterval(refreshAllServerIcons,10*60*1000);
+window.addEventListener('focus',()=>{if(Date.now()-iconsCheckedAt>2*60*1000)refreshAllServerIcons();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-iconsCheckedAt>2*60*1000)refreshAllServerIcons();});
 
 // ── ADD SERVER MODAL ─────────────────────────────────────────────
 function openAddModal(d='',k=''){document.getElementById('f-domain').value=d;document.getElementById('f-key').value=k;document.getElementById('add-error').classList.add('hidden');document.getElementById('modal-add').classList.remove('hidden');document.getElementById('f-domain').focus();}
@@ -7482,6 +7497,9 @@ function setAvatarFallback(el,name){
 // data URL (tried, found one) — pfpFetchInFlight guards against kicking
 // off a second fetch while the first is still pending.
 const pfpFetchInFlight=new Set();
+// Bumped when someone's picture changes (pfp:updated): a fetch that was
+// already on its way is then for the old picture, and mustn't be kept.
+const pfpGeneration={};
 function applyUserAvatar(el,user){
   if(!el)return;
   const cached=state.userPfps[user];
@@ -7491,10 +7509,16 @@ function applyUserAvatar(el,user){
   }
   if(user in state.userPfps || pfpFetchInFlight.has(user))return;
   pfpFetchInFlight.add(user);
+  const gen=pfpGeneration[user]||0;
   window.go.main.App.FetchUserPfp(user).then(dataUrl=>{
     console.log(`pfp: FetchUserPfp(${user}) returned ${dataUrl?dataUrl.length:0} chars`);
-    state.userPfps[user]=dataUrl||'';
     pfpFetchInFlight.delete(user);
+    if((pfpGeneration[user]||0)!==gen){
+      // Changed while this was on its way: fetch the new one instead.
+      document.querySelectorAll(`[data-pfp-user="${CSS.escape(user)}"]`).forEach(a=>applyUserAvatar(a,user));
+      return;
+    }
+    state.userPfps[user]=dataUrl||'';
     if(dataUrl){
       // Re-query rather than reuse the `el` passed in above — the list
       // may have re-rendered while this fetch was in flight, making that
@@ -17671,6 +17695,7 @@ function init(){
     refreshTileTints(e.username);
   });
   window.runtime.EventsOn('pfp:updated',e=>{
+    pfpGeneration[e.username]=(pfpGeneration[e.username]||0)+1;
     delete state.userPfps[e.username];
     document.querySelectorAll(`[data-pfp-user="${CSS.escape(e.username)}"]`).forEach(el=>applyUserAvatar(el,e.username));
   });
