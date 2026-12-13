@@ -7594,6 +7594,27 @@ function isTextPreviewable(a){
   return m.startsWith('text/')||/^application\/(json|xml|javascript|x-sh|x-yaml|yaml|toml|x-toml|sql)\b/.test(m);
 }
 const textPreviews=new Map(); // attachment url → Promise<{text,truncated,total}>
+// Text/code previews, kept so redrawing the chat (another channel or server
+// and back, a reload of the list) draws them finished, at once — not
+// "Loading…" and then the code, which pushed the whole chat about:
+//   textPreviewReady: url → the fetched text (as fetchTextPreview's promise
+//     resolved to; its highlighted lines are kept on it too, per extension)
+//   textFileOpen: previews you expanded, still expanded
+//   textFileHeights: each preview's height as last drawn, kept on this
+//     computer (just numbers) so even after a restart the space is held
+//     while the text loads
+const textPreviewReady=new Map(),textFileOpen=new Set();
+let textFileHeights={};
+try{textFileHeights=JSON.parse(localStorage.getItem('textFileHeights')||'{}')||{};}catch{}
+let textFileHeightsSave=null;
+function rememberTextFileHeight(url,h){
+  if(!url||!(h>0)||textFileHeights[url]===h)return;
+  delete textFileHeights[url];textFileHeights[url]=h; // (newest last)
+  const keys=Object.keys(textFileHeights);
+  for(let i=0;i<keys.length-300;i++)delete textFileHeights[keys[i]];
+  clearTimeout(textFileHeightsSave);
+  textFileHeightsSave=setTimeout(()=>{try{localStorage.setItem('textFileHeights',JSON.stringify(textFileHeights));}catch{}},2000);
+}
 function fetchTextPreview(a){
   if(textPreviews.has(a.url))return textPreviews.get(a.url);
   const p=(async()=>{
@@ -7613,7 +7634,7 @@ function fetchTextPreview(a){
     if(truncated)text=text.replace(/\uFFFD+$/,''); // a character cut in half at the end
     return {text:text.replace(/\r\n?/g,'\n'),truncated,total};
   })();
-  p.catch(()=>textPreviews.delete(a.url));
+  p.then(d=>{textPreviewReady.set(a.url,d);while(textPreviewReady.size>60)textPreviewReady.delete(textPreviewReady.keys().next().value);},()=>textPreviews.delete(a.url));
   textPreviews.set(a.url,p);
   while(textPreviews.size>60)textPreviews.delete(textPreviews.keys().next().value);
   return p;
@@ -7918,9 +7939,14 @@ function buildTextFile(a){
       chip.addEventListener('click',()=>downloadAttachment(a));
       el.replaceWith(chip);return;
     }
+    fill(d);
+  };
+  const fill=d=>{
+    el.style.minHeight=''; // (the space held for it while it loaded)
     const lineCount=d.text?d.text.split('\n').length-(d.text.endsWith('\n')?1:0):0;
     el.querySelector('.tf-meta').textContent=[d.total!=null?fmtBytes(d.total):'',`${lineCount.toLocaleString()}${d.truncated?'+':''} line${lineCount===1?'':'s'}`].filter(Boolean).join(' \u00b7 ');
-    const lines=highlightLines(d.text,ext,TEXT_PREVIEW_LINES);
+    d._hl=d._hl||{};
+    const lines=d._hl[ext]||(d._hl[ext]=highlightLines(d.text,ext,TEXT_PREVIEW_LINES));
     const body=document.createElement('div');body.className='tf-body';
     el.querySelector('.tf-status').replaceWith(body);
     const more=document.createElement('button');more.type='button';more.className='tf-more';
@@ -7952,7 +7978,24 @@ function buildTextFile(a){
       }
     };
     draw();
-    more.addEventListener('click',e=>{e.stopPropagation();el.classList.toggle('open');label();if(!el.classList.contains('open'))body.scrollTop=0;});
+    // Drawn before it's in the chat (from textPreviewReady): a rendered
+    // markdown file's "short enough to show whole?" needs it on screen, so
+    // that's checked as soon as it is — still before the frame's drawn.
+    if(preview&&!el.isConnected)requestAnimationFrame(()=>{
+      if(!el.isConnected||el.classList.contains('open'))return;
+      const short=body.scrollHeight<=body.clientHeight+4;
+      body.classList.toggle('short',short);more.hidden=short;label();
+    });
+    if(textFileOpen.has(a.url)){el.classList.add('open');label();}
+    more.addEventListener('click',e=>{
+      e.stopPropagation();el.classList.toggle('open');label();
+      if(el.classList.contains('open'))textFileOpen.add(a.url);else{textFileOpen.delete(a.url);body.scrollTop=0;}
+    });
+    // Its height, for holding the space next time (textFileHeights).
+    if('ResizeObserver' in window){
+      const ro=new ResizeObserver(()=>{if(!el.isConnected){ro.disconnect();return;}if(!el.classList.contains('open'))rememberTextFileHeight(a.url,Math.round(el.offsetHeight));});
+      ro.observe(el);
+    }
     if(mdBtn){
       mdBtn.disabled=false;
       mdBtn.addEventListener('click',e=>{e.stopPropagation();preview=!preview;mdSetPreviewPref(preview);draw();});
@@ -7962,7 +8005,13 @@ function buildTextFile(a){
     copy.addEventListener('click',async e=>{e.stopPropagation();await copyText(d.text);toast(d.truncated?'Copied the part that\u2019s shown':'Copied');});
     full.addEventListener('click',e=>{e.stopPropagation();openTextViewer(a,d);});
   };
-  if(textFileObserver)textFileObserver.observe(el);else el._loadText();
+  const ready=textPreviewReady.get(a.url);
+  if(ready)fill(ready); // fetched before: drawn finished, straight away
+  else{
+    const h=textFileHeights[a.url];
+    if(h>0)el.style.minHeight=h+'px'; // its space, held while it loads
+    if(textFileObserver)textFileObserver.observe(el);else el._loadText();
+  }
   return el;
 }
 // The whole file (as far as it was fetched), full size.
