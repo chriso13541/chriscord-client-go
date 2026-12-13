@@ -5053,8 +5053,7 @@ function rememberVoiceForRejoin(){
   if(state.callAway)return false; // the call's on another server, with its own connection
   voiceRejoin={
     domain:state.domain,boardId,
-    muted:!!document.getElementById('voice-mute-btn')?.classList.contains('muted'),
-    deafened:!!document.getElementById('voice-deafen-btn')?.classList.contains('muted'),
+    ...myMuteButtons(),
     camera:!!(cam.on||cam.starting), // turned back on after rejoining
     // Your screen share, shared again after rejoining if that's turned on
     // (Settings → Screen Sharing); and the streams you were watching,
@@ -5988,6 +5987,13 @@ async function toggleVoiceChannel(boardId){
     const moving=!!voiceElsewhereBoard();
     // A call on another server ends (Go hangs it up as this one's joined).
     if(state.callAway){state.voiceHere=null;endCallAway();}
+    // You join exactly as your buttons say: muted if the mic shows muted,
+    // deafened if the headset does — set before the join, so the mic's shut
+    // from the first packet and the server's told the same. Whatever else
+    // happened before (a call ending on another server, a reconnect), the
+    // button you can see is the one that counts.
+    const {muted:wantMuted,deafened:wantDeaf}=myMuteButtons();
+    await window.go.main.App.SetVoiceMuteState(wantMuted||wantDeaf,wantDeaf);
     await window.go.main.App.JoinVoiceChannel(boardId,micLabel,speakerLabel,knownOthers);
     state.voiceHere=boardId;
     playSound('join');
@@ -6075,6 +6081,12 @@ function setVoiceConnectedName(status,channel,ic='volume_up'){
 }
 // Mic and headset in your row keep working outside a call (as on Discord):
 // they say how you'll join the next one.
+// Your own mute / deafen as your buttons show them (not a moderator's
+// server mute, which is drawn on the same buttons).
+function myMuteButtons(){
+  return {muted:!!document.getElementById('voice-mute-btn')?.classList.contains('muted'),
+          deafened:!!document.getElementById('voice-deafen-btn')?.classList.contains('muted')};
+}
 function syncMuteButtons(){
   window.go.main.App.IsMuted().then(setMuteButtonState).catch(()=>{});
   window.go.main.App.IsDeafened().then(setDeafenButtonState).catch(()=>{});
@@ -17130,7 +17142,7 @@ function init(){
   window.runtime.EventsOn('server:emojis',()=>loadCustomEmojis());
   window.runtime.EventsOn('server:stickers',()=>loadStickers());
   window.runtime.EventsOn('voice:removed',m=>{
-    state.voiceHere=null;voiceRejoin=null;playSound('leave');
+    state.voiceHere=null;voiceRejoin=null;playSound('leave');syncMuteButtons();
     endCallAway();
     toast(m||'You no longer have access to that voice channel',true);
     updateVoiceConnectedBar();renderSidebar();
@@ -17193,7 +17205,7 @@ function init(){
   });
   // You joined the call from another device: this one has hung up.
   window.runtime.EventsOn('voice:moved',()=>{
-    state.voiceHere=null;voiceRejoin=null;
+    state.voiceHere=null;voiceRejoin=null;syncMuteButtons();
     endCallAway();
     for(const k of Object.keys(state.voiceSpeaking||{}))delete state.voiceSpeaking[k];
     toast('Your call moved to another device.');
