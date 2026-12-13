@@ -37,6 +37,10 @@ type App struct {
 	// link: the call's server while another one's on screen (calllink.go);
 	// nil when there's no call, or it's on ws.
 	link             *callLink
+	// What the server on screen last said about who's here and who's in
+	// which call (calllink.go: shownState) — handed to the link when the
+	// app moves away with the call, so coming back shows it at once.
+	shown shownState
 	token            string
 	domain           string
 	username         string
@@ -1187,6 +1191,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		}
 	}
 	a.mu.Lock()
+	a.shown       = shownState{} // filled from the new server's first messages
 	a.ws          = conn
 	a.domain      = domain
 	a.token       = joinResp.Token
@@ -1490,6 +1495,7 @@ func (a *App) wsReader(conn *websocket.Conn) {
 		current := a.ws == conn
 		a.mu.Unlock()
 		if !current { continue } // a server just switched away from: what it says now is nothing to the page
+		a.noteShown(raw) // (calllink.go)
 		a.handleMessage(raw)
 	}
 }

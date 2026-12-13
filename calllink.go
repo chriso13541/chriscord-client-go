@@ -71,6 +71,55 @@ type callLink struct {
 // Most status changes kept while away (the member list after them is resent).
 const maxKeptPresence = 500
 
+// shownState is the same three things for the server on screen, kept as
+// its messages arrive (noteShown). A server sends its member list and
+// voice channels when the connection opens, then only what changes — so a
+// link that started empty and heard nothing while away (nobody came or
+// went) had nothing to show on the way back: an empty member list and
+// empty voice channels, your own call included. Guarded by App.mu.
+type shownState struct {
+	users      []byte
+	presence   [][]byte
+	voiceState []byte
+}
+
+// messageType: a server message's "type", without decoding the rest.
+func messageType(raw []byte) string {
+	var head struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(raw, &head) != nil {
+		return ""
+	}
+	return head.Type
+}
+
+// noteShown keeps a message from the server on screen if it's one to show
+// again later (see shownState).
+func (a *App) noteShown(raw []byte) {
+	t := messageType(raw)
+	if t != "users" && t != "presence" && t != "presence_gone" && t != "voice_state" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	keep(&a.shown, t, raw)
+}
+
+// keep records one message in s (the caller holds App.mu).
+func keep(s *shownState, t string, raw []byte) {
+	switch t {
+	case "users":
+		s.users, s.presence = raw, nil // the full list: what came before it is in it
+	case "presence", "presence_gone":
+		if len(s.presence) < maxKeptPresence {
+			s.presence = append(s.presence, raw)
+		}
+	case "voice_state":
+		s.voiceState = raw
+	}
+}
+
 // How long to keep trying to get the link back after it drops.
 var linkRetryWaits = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 
@@ -241,7 +290,10 @@ func (a *App) detachCall(target string) bool {
 		return false
 	}
 	l := &callLink{domain: a.domain, token: a.token, username: a.username, fingerprint: a.fingerprint,
-		encPresence: encPresence.Load(), ws: a.ws, roster: rc}
+		encPresence: encPresence.Load(), ws: a.ws, roster: rc,
+		// What it's shown so far: the link adds to it while away.
+		users: a.shown.users, presence: a.shown.presence, voiceState: a.shown.voiceState}
+	a.shown = shownState{} // the next server's own, from its first message
 	a.link = l
 	// Nothing on screen until the next server's connected: requests made
 	// meanwhile fail ("not connected") rather than go to the call's server.
@@ -268,6 +320,9 @@ func (a *App) takeBackLink(domain string) bool {
 	a.link = nil
 	a.ws, a.domain, a.token, a.username, a.fingerprint = l.ws, l.domain, l.token, l.username, l.fingerprint
 	users, presence, voiceState := l.users, l.presence, l.voiceState
+	// On screen again: what it's said is what's shown (and kept, for the
+	// next time the app moves away with the call).
+	a.shown = shownState{users: users, presence: presence, voiceState: voiceState}
 	a.mu.Unlock()
 	linkConns.Delete(l.ws)
 	encPresence.Store(l.encPresence)
@@ -376,23 +431,16 @@ func (a *App) serverLabel(domain string) string {
 // linkMessage handles one message from the call's server while it's off
 // screen: the call's own messages, and what to show again when it's back.
 func (a *App) linkMessage(l *callLink, raw []byte) {
-	var head struct {
-		Type string `json:"type"`
-	}
-	if json.Unmarshal(raw, &head) != nil {
+	t := messageType(raw)
+	if t == "" {
 		return
 	}
-	switch head.Type {
-	case "users":
+	switch t {
+	case "users", "presence", "presence_gone":
 		a.mu.Lock()
-		l.users, l.presence = raw, nil
-		a.mu.Unlock()
-		return
-	case "presence", "presence_gone":
-		a.mu.Lock()
-		if len(l.presence) < maxKeptPresence {
-			l.presence = append(l.presence, raw)
-		}
+		kept := shownState{users: l.users, presence: l.presence}
+		keep(&kept, t, raw)
+		l.users, l.presence = kept.users, kept.presence
 		a.mu.Unlock()
 		return
 	case "voice_e2ee":

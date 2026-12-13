@@ -5326,12 +5326,23 @@ function onServerSwitched(){
   const p=pendingSwitch;
   if(!p||p.done)return;
   p.done=true;
+  // Back on the call's server: its last voice_state (kept while it was off
+  // screen) is the server on screen's again, until it sends a newer one.
+  const backVoice=p.back?state.callAway?.payload||null:null;
   if(p.back)state.callAway=null; // the call's server, on screen again
   else if(p.keepCall)state.callAway={...p.keepCall,payload:lastViewVoice}; // your call stays up on it
+  // Your call's channel carries on through the switch, either way. Emptied
+  // with everything else, the next voice list put its people back — a
+  // join sound for nobody joining — and coming back before the server
+  // said anything new showed the channel empty, so clicking it to "rejoin"
+  // hung up.
+  const here=state.voiceHere,only=o=>here&&o?.[here]?{[here]:o[here]}:{};
+  const keepChannels=only(state.voiceChannels),keepReconnecting=only(state.voiceReconnecting);
+  const keepSpeaking=Object.fromEntries(Object.entries(state.voiceSpeaking||{}).filter(([k])=>here&&k.startsWith(here+':')));
   leaveServerView();
-  lastViewVoice=null;
+  lastViewVoice=backVoice;
   state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;
-  state.voiceChannels={};state.voiceReconnecting={};state.voiceSpeaking={};
+  state.voiceChannels=keepChannels;state.voiceReconnecting=keepReconnecting;state.voiceSpeaking=keepSpeaking;
   // A fresh connection has no call running here — so if the server still
   // lists us in one, that's left over from a crashed/closed app: clear it
   // (see applyVoiceState).
