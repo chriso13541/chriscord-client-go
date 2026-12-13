@@ -8807,6 +8807,25 @@ function initChatPinning(){
   c.addEventListener('keydown',releaseAnchor);
   document.addEventListener('keydown',e=>{if(['PageUp','PageDown','Home','End'].includes(e.key))releaseAnchor();});
   new ResizeObserver(keepPinned).observe(c); // window / side panels resized
+  // Anything in the chat changing height — a picture or player getting its
+  // size, a preview card arriving, a message re-wrapping, the emoji font —
+  // keeps you at the bottom before that frame is drawn. (Waiting for the
+  // load event was a frame or more late: a picture takes its size as soon
+  // as its first bytes arrive, long before it's loaded, so the chat was
+  // drawn pushed up and then snapped back down — the jump when opening a
+  // channel.) A ResizeObserver runs after layout and before paint, so the
+  // fix-up lands in the same frame as the growth. One per row, added as
+  // rows are drawn.
+  const rowSizes=new ResizeObserver(()=>keepPinned());
+  const watchRows=nodes=>{for(const n of nodes)if(n.nodeType===1)rowSizes.observe(n);};
+  watchRows(c.children);
+  new MutationObserver(recs=>{
+    for(const r of recs){
+      watchRows(r.addedNodes);
+      for(const n of r.removedNodes)if(n.nodeType===1)rowSizes.unobserve(n);
+    }
+    keepPinned(); // (runs before the frame's drawn too)
+  }).observe(c,{childList:true});
   // Waiting messages (the outbox) stay the last thing in the chat, whatever's
   // added or redrawn.
   new MutationObserver(placeOutbox).observe(c,{childList:true});
