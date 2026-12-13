@@ -1052,6 +1052,8 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .msg-imported-tag { margin-left:6px; padding:0 5px; border-radius:4px; font-size:.62rem; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--text-muted); background:var(--bg-mid,rgba(127,127,127,.15)); vertical-align:1px; cursor:default; }
 .pc-claim-sent { display:flex; align-items:center; gap:6px; margin-top:8px; font-size:.82rem; color:var(--text-muted); }
 .msg-content { font-size:.9rem; line-height:1.5; color:var(--text); word-break:break-word; white-space:pre-wrap; user-select:text; }
+/* Text under a message's attachments (its caption): a little gap above it. */
+.msg-att ~ .msg-content, .msg-att ~ .msg-edit-wrap { margin-top:6px; }
 
 /* Inline links */
 .msg-link { color:var(--accent); text-decoration:none; overflow-wrap:anywhere; } /* a long link wraps instead of running off the side */
@@ -2052,6 +2054,7 @@ html.wk #composer-field.empty #msg-hl::before { content:attr(data-placeholder); 
 .sr-user { font-size:.78rem; font-weight:600; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sr-time { font-size:.66rem; color:var(--text-muted); margin-left:auto; flex-shrink:0; }
 .sr-content { font-size:.8rem; color:var(--text); line-height:1.35; word-break:break-word; }
+.sr-images ~ .sr-content, .sr-attach ~ .sr-content { margin-top:4px; }
 .sr-attach { display:flex; align-items:center; gap:4px; font-size:.72rem; color:var(--text-muted); margin-top:3px; min-width:0; }
 .sr-attach span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* Image attachments in pinned/search rows: small thumbnails at their own
@@ -9578,9 +9581,9 @@ function buildSearchResultRow(msg){
   const row=document.createElement('div');row.className='search-result-row';
   row.innerHTML=`
     <div class="sr-head"><div class="sr-avatar" data-pfp-user="${esc(msg.username)}" style="background-color:${colour}">${initial}</div><span class="sr-user">${dnHTML(msg.username)}</span><span class="sr-channel">#${esc(msg.board_name)}</span><span class="sr-time" title="${hoverTime}">${time}</span></div>
-    ${msg.content?`<div class="sr-content">${emojify(esc(msg.content))}</div>`:''}
     ${images.length?`<div class="sr-images${images.length>1?' multi':''}"></div>`:''}
-    ${files.map(a=>`<div class="sr-attach" title="${esc(a.name||'File')}${a.missing?' (not found)':''}">${icon(a.missing?'error':fileTypeIcon(a.name,a.mime))}<span>${esc(a.name||'File')}${a.missing?' (not found)':''}</span></div>`).join('')}`;
+    ${files.map(a=>`<div class="sr-attach" title="${esc(a.name||'File')}${a.missing?' (not found)':''}">${icon(a.missing?'error':fileTypeIcon(a.name,a.mime))}<span>${esc(a.name||'File')}${a.missing?' (not found)':''}</span></div>`).join('')}
+    ${msg.content?`<div class="sr-content">${emojify(esc(msg.content))}</div>`:''}`; // (the text under its attachments, as in the chat)
   // Image previews use the same session image cache as the chat, so a
   // picture that's already on screen isn't downloaded again. Clicking one
   // opens it in the image viewer; clicking anywhere else on the row still
@@ -9656,6 +9659,9 @@ function buildMsgEl(msg,grouped){
   const body=div.querySelector('.msg-body');
 
   // Attachments. Imported ones the export didn't have show as "not found".
+  // They go above the message's text (the text reads as their caption, as
+  // in most chat apps) — every message, old ones included, as it's drawn.
+  const addAtt=el=>{el.classList.add('msg-att');body.insertBefore(el,body.querySelector(':scope > .msg-content'));};
   const present=attachments.filter(a=>!a.missing);
   const images=present.filter(a=>a.mime?.startsWith('image/'));
   const others=present.filter(a=>!a.mime?.startsWith('image/'));
@@ -9677,24 +9683,24 @@ function buildMsgEl(msg,grouped){
       getImageBlobURL(a.url).then(url=>{img.src=url;limitAnimation(img,url);}).catch(err=>console.error('image load failed:',err));
       img.addEventListener('click',()=>getImageBlobURL(a.url).then(url=>openLightbox(url,a,msg)).catch(()=>{}));
     });
-    body.appendChild(grid);
+    addAtt(grid);
   }
 
   // Non-image attachments
   others.forEach(a=>{
     if(a.mime?.startsWith('video/')||a.mime?.startsWith('audio/')){
       const mp=buildMediaPlayer(a,a.mime.startsWith('video/')?'video':'audio');mp._att=a;
-      body.appendChild(mp);
+      addAtt(mp);
     }else if(isPdfAttachment(a)){
-      body.appendChild(buildPdfFile(a));
+      addAtt(buildPdfFile(a));
     }else if(isTextPreviewable(a)){
-      body.appendChild(buildTextFile(a));
+      addAtt(buildTextFile(a));
     }else{
       const chip=document.createElement('div');chip.className='msg-file-chip';chip._att=a;
       chip.innerHTML=`${icon(fileTypeIcon(a.name,a.mime),'file-ic')}<span class="fname">${esc(a.name||'File')}</span>${icon('download','dl-ic')}`;
       if(a.spoiler)coverSpoiler(chip);
       chip.addEventListener('click',()=>downloadAttachment(a));
-      body.appendChild(chip);
+      addAtt(chip);
     }
   });
 
@@ -9702,7 +9708,7 @@ function buildMsgEl(msg,grouped){
     const chip=document.createElement('div');chip.className='msg-file-chip missing';
     chip.title='This attachment wasn\u2019t in the Discord export, so it couldn\u2019t be brought over.';
     chip.innerHTML=`${icon('error','file-ic')}<span class="fname">${esc(a.name||'File')}</span><span class="miss-label">not found</span>`;
-    body.appendChild(chip);
+    addAtt(chip);
   });
 
   // Several files of ours: one button to get them all as a zip.
@@ -9712,7 +9718,7 @@ function buildMsgEl(msg,grouped){
     zipBtn.dataset.tip=`Download all ${zippable.length} files as one .zip`;
     zipBtn.innerHTML=`${icon('folder_zip')}<span>Download all</span>`;
     zipBtn.addEventListener('click',e=>{e.stopPropagation();downloadAllAttachments(msg,zipBtn);});
-    body.appendChild(zipBtn);
+    addAtt(zipBtn);
   }
 
   // Wire link clicks
@@ -9804,11 +9810,17 @@ function setMessageContent(msgEl,content){
   if(!content){if(c)c.remove();return;}
   if(!c){
     c=document.createElement('div');c.className='msg-content';
-    msgEl.querySelector('.msg-meta').insertAdjacentElement('afterend',c);
+    textAnchor(msgEl).insertAdjacentElement('afterend',c);
   }
   c.innerHTML=renderMessageText(content);
   c.classList.toggle('emoji-only',isEmojiOnly(content));
   c.querySelectorAll('.msg-link').forEach(a=>{a.addEventListener('click',e=>{e.preventDefault();openExternalURL(a.dataset.url);});});
+}
+// Where a message's text goes: under its attachments, or under the name
+// line when it has none.
+function textAnchor(msgEl){
+  const atts=msgEl.querySelectorAll('.msg-body > .msg-att');
+  return atts.length?atts[atts.length-1]:msgEl.querySelector('.msg-meta');
 }
 function markMessageEdited(msgEl){
   const meta=msgEl.querySelector('.msg-meta');
@@ -9847,7 +9859,7 @@ function startEdit(msgEl,msg){
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();saveBtn.click();}if(e.key==='Escape')cancelBtn.click();});
   actions.appendChild(saveBtn);actions.appendChild(cancelBtn);
   wrap.appendChild(ta);wrap.appendChild(actions);
-  (contentEl||msgEl.querySelector('.msg-meta')).insertAdjacentElement('afterend',wrap);
+  (contentEl||textAnchor(msgEl)).insertAdjacentElement('afterend',wrap);
   ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);
 }
 
