@@ -4697,7 +4697,22 @@ async function saveEditServer(){
     if(domain!==s.domain&&!/^https:\/\//i.test(domain))domain=await window.go.main.App.ResolveServerAddress(domain);
     state.servers=await window.go.main.App.UpdateServer(s.domain,domain,document.getElementById('es-key').value,document.getElementById('es-name').value);
     if(domain!==s.domain)moveServerIconCache(s.domain,domain);
-    closeEditServer();renderServers();
+    closeEditServer();
+    // Edited from the rail while on it (or your call's on it): the new name
+    // shows now; a new address is used the next time it's connected to.
+    const onScreen=state.wsConnected&&bareDomain(s.domain)===bareDomain(state.domain);
+    if(onScreen){
+      const custom=document.getElementById('es-name').value.trim();
+      state.serverName=custom||s.display_name||s.domain;
+      document.getElementById('sidebar-server-name').textContent=state.serverName;updateTitlebarLocation();
+      document.getElementById('msg-search-input').placeholder='Search '+state.serverName;
+    }
+    if(state.callAway&&bareDomain(s.domain)===bareDomain(state.callAway.domain)){
+      const custom=document.getElementById('es-name').value.trim();
+      state.callAway.serverName=custom||s.display_name||s.domain;updateVoiceConnectedBar();
+    }
+    if(domain!==s.domain&&(onScreen||callIsAwayOn(s.domain)))toast('The new address is used the next time you connect to it.');
+    renderServers();
   }catch(err){errEl.textContent=String(err);errEl.classList.remove('hidden');}
   finally{btn.disabled=false;}
 }
@@ -5312,6 +5327,50 @@ async function railOpen(s){
   // If it can't be reached, the server you're on just stays on screen.
   try{await doConnect(s.domain,s.server_key);}catch{}
   finally{railBusy=null;renderServerRail();}
+}
+// Right-click a server on the rail: the server list card's buttons —
+// open it, auto-join, edit, copy its address, remove.
+function railServerMenu(s){
+  const here=bareDomain(s.domain)===bareDomain(state.domain)&&state.wsConnected;
+  const shown=s.custom_name||s.display_name||s.domain;
+  return [
+    {header:shown},
+    here?null:{label:callIsAwayOn(s.domain)?'Back to your call':'Open',icon:'arrow_forward',action:()=>railOpen(s)},
+    {label:'Auto-join',check:isAutoJoin(s),action:on=>setAutoJoin(s,on)},
+    {label:'Edit',icon:'edit',action:()=>openEditServer(s)},
+    {label:'Copy Address',icon:'content_copy',action:()=>copyText(s.domain)},
+    '-',
+    {label:'Remove Server',icon:'close',danger:true,action:()=>confirmRemoveServer(s)},
+  ];
+}
+// Removing from the rail asks first (a right-click is easy to slip on;
+// the server list's ✕ is only there when you're on no server). The server
+// on screen is left first, and a call on it ends.
+function confirmRemoveServer(s){
+  const shown=s.custom_name||s.display_name||s.domain;
+  const here=bareDomain(s.domain)===bareDomain(state.domain)&&state.wsConnected;
+  const call=callIsAwayOn(s.domain)||(here&&!!state.voiceHere);
+  const ov=document.createElement('div');ov.className='modal-overlay';
+  ov.innerHTML=`<div class="modal"><h2>Remove ${esc(shown)}?</h2>
+    <p style="color:var(--text-muted);margin:0 0 12px">It comes off your server list${here?', and you leave it now':''}${call?' \u2014 your call on it ends':''}. Your account on it stays: add it again any time and you\u2019re back as you were.</p>
+    <div class="modal-actions"><button class="btn btn-ghost" id="rs-cancel">Cancel</button><button class="btn btn-danger" id="rs-go">Remove</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>{ov.remove();document.removeEventListener('keydown',onKey,true);};
+  const onKey=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();close();}};
+  document.addEventListener('keydown',onKey,true);
+  ov.querySelector('#rs-cancel').onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
+  ov.querySelector('#rs-go').focus();
+  ov.querySelector('#rs-go').onclick=async()=>{
+    close();
+    try{
+      if(here)await goBack(); // (its call, and one on another server, end with it)
+      else if(callIsAwayOn(s.domain))await leaveVoiceHere(); // hangs up and closes its connection
+      state.servers=await window.go.main.App.RemoveServer(s.domain);
+      if(isAutoJoin(s))setAutoJoin(s,false);
+      renderServers(); // (the rail too)
+      toast(`Removed ${shown}`);
+    }catch(err){toast(String(err),true);}
+  };
 }
 // The server signed off from when the window went to the tray (to show as
 // offline), to connect again when it's back.
@@ -14328,6 +14387,12 @@ function initContextMenus(){
     }
     const memberRowEl=e.target.closest('.member-row[data-user]');
     if(memberRowEl){showContextMenu(memberMenu(memberRowEl.dataset.user,e),e.clientX,e.clientY);return;}
+    // A server on the rail: what its card on the server list offers.
+    const railItem=e.target.closest('.rail-item[data-domain]');
+    if(railItem){
+      const s=(state.servers||[]).find(x=>x.domain===railItem.dataset.domain);
+      if(s){showContextMenu(railServerMenu(s),e.clientX,e.clientY);return;}
+    }
     const field=e.target.closest('input[type=text],input[type=password],input[type=search],input:not([type]),textarea');
     if(field){
       if(field.id==='msg-input'&&spellOn){
