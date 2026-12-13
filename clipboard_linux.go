@@ -11,9 +11,10 @@ package main
 // offered in (TARGETS), then the file list (text/uri-list) or the picture
 // (PNG preferred) — following X's INCR transfer for big ones.
 //
-// On a Wayland session this goes through XWayland, whose clipboard the
-// desktop keeps in step with Wayland's (GNOME, KDE and wlroots desktops
-// all do); wl-paste is tried first there when it's installed.
+// On a Wayland session GTK reads it first (clipboard_gtk_linux.go), then
+// wl-paste when it's installed, and XWayland's copy last — that one only
+// follows Wayland's when the desktop copies it across, which KDE doesn't
+// while a Wayland window is focused.
 
 import (
 	"bytes"
@@ -34,7 +35,14 @@ var clipImageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/web
 
 func readClipboardAttachments() (ClipboardFiles, error) {
 	if onWayland() {
-		if out, ok := wlPasteAttachments(); ok {
+		// The app's own toolkit first: it reads the Wayland clipboard as
+		// the focused window (clipboard_gtk_linux.go) — XWayland's copy of
+		// it isn't kept up to date on every desktop (KDE's isn't, while a
+		// Wayland window has the focus).
+		if out, err := gtkClipboardAttachments(); err == nil && (len(out.Paths) > 0 || len(out.Image) > 0) {
+			return out, nil
+		}
+		if out, ok := wlPasteAttachments(); ok && (len(out.Paths) > 0 || len(out.Image) > 0) {
 			return out, nil
 		}
 	}
