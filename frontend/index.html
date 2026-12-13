@@ -1627,6 +1627,10 @@ img.emoji { width:1.7em; height:1.7em; vertical-align:-.45em; margin:0 .05em; ob
 .pc-status .presence svg { width:14px; height:14px; }
 .pc-status .presence.st-typing { height:12px; }
 /* Status picker in your own profile card */
+/* The phone gets a cutout that hugs it — a rounded rectangle, not the
+   dot's ring, which the taller phone stuck out of. Same centre as the ring
+   (13px in from the corner); the 20px phone's body is about 12 × 18. */
+.pc-status.is-mobile { width:18px !important; height:26px !important; right:4px !important; bottom:0 !important; border-radius:6px; }
 .pc-status-menu { margin-top:12px; padding:4px; background:var(--bg-dark); border-radius:8px; }
 .pc-status-opt { display:flex; align-items:center; gap:10px; width:100%; padding:7px 8px; border:none; border-radius:6px; background:none; color:var(--text); font:inherit; font-size:.85rem; text-align:left; cursor:pointer; }
 .pc-status-opt:hover { background:var(--bg-light); }
@@ -10572,7 +10576,7 @@ function buildProfileCard(p){
   if(p.tint){card.classList.add('has-tint');card.style.setProperty('--pc-tint',p.tint);}
   card.innerHTML=`
     <div class="pc-banner"></div>
-    <div class="pc-avatar-wrap"><div class="pc-avatar"></div><div class="pc-status" ${p.own?'data-presence-user-self':`data-presence-user="${esc(p.username)}"`}>${presenceBadge(p.presence||(p.online?'online':'offline'))}</div></div>
+    <div class="pc-avatar-wrap"><div class="pc-avatar"></div><div class="pc-status${(p.presence||'')==='mobile'?' is-mobile':''}" ${p.own?'data-presence-user-self':`data-presence-user="${esc(p.username)}"`}>${presenceBadge(p.presence||(p.online?'online':'offline'))}</div></div>
     <div class="pc-body">
       <div class="pc-name"${p.shownName==null?` data-dn="${esc(p.username)}"`:''}>${esc(shown)}</div>${isBot(p.username)&&!p.own?'<div class="pc-username">'+botTag(p.username)+'</div>':''}
       ${shown!==p.username?`<div class="pc-username">${esc(p.username)}</div>`:''}
@@ -10588,6 +10592,13 @@ function buildProfileCard(p){
           <div class="pc-nick-hint">Only on this server. Leave it blank to use ${p.globalNick?'your display name':'your username'} here.</div></form></div>`:''}
       ${p.own&&p.editButton!==false?`<div class="pc-status-menu"></div><button class="pc-edit">${icon('settings')}Edit Profile</button><button class="pc-edit pc-logout">${icon('logout')}Switch account</button>`:''}
     </div>`;
+  // Their actual status right away (phone, away, typing…), not just
+  // online/offline until the member list next changes.
+  const stEl=card.querySelector('.pc-status');
+  if(stEl&&!p.presence&&(p.own||p.online)){
+    const st=userPresence(p.own?state.username:p.username);
+    stEl.innerHTML=presenceBadge(st);stEl.classList.toggle('is-mobile',st==='mobile');
+  }
   const avatar=card.querySelector('.pc-avatar');
   if(p.pfp){
     setAvatarImage(avatar,p.pfp);
@@ -13639,8 +13650,10 @@ function onPhone(user){
   return !Object.values(viewVoiceChannels()).some(list=>(list||[]).includes(user));
 }
 function refreshPresenceBadges(){
-  document.querySelectorAll('[data-presence-user]').forEach(el=>{el.innerHTML=presenceBadge(userPresence(el.dataset.presenceUser));});
-  if(state.username)document.querySelectorAll('[data-presence-user-self]').forEach(el=>{el.innerHTML=presenceBadge(userPresence(state.username));});
+  // .is-mobile: the profile card's cutout takes the phone's shape.
+  const set=(el,st)=>{el.innerHTML=presenceBadge(st);el.classList.toggle('is-mobile',st==='mobile');};
+  document.querySelectorAll('[data-presence-user]').forEach(el=>set(el,userPresence(el.dataset.presenceUser)));
+  if(state.username)document.querySelectorAll('[data-presence-user-self]').forEach(el=>set(el,userPresence(state.username)));
   updateDock();
 }
 function renderStatusMenu(menu){
