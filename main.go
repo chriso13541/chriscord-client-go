@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"os"
+	"path"
 	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
@@ -54,6 +55,19 @@ func main() {
 		MinHeight: 500,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+			// The app's own page is never kept in the web view's cache: it's
+			// read from inside this program, so caching saves nothing — and
+			// WebKitGTK could show the page from before an update until it
+			// was reloaded. Emoji, pictures and video (the handler below)
+			// keep their own caching.
+			Middleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if isFrontendPath(r.URL.Path) {
+						w.Header().Set("Cache-Control", "no-store")
+					}
+					next.ServeHTTP(w, r)
+				})
+			},
 			// Anything not in the bundled frontend: custom emoji images
 			// (/cc-emoji/<id>), from a disk cache or the server.
 			// And encrypted attachments (/e2ee-file/<name>), decrypted here.
@@ -116,4 +130,17 @@ func main() {
 	if err != nil {
 		println("Error:", err.Error())
 	}
+}
+
+// isFrontendPath: the bundled page and its files (index.html and anything
+// beside it), as opposed to what the asset handler serves.
+func isFrontendPath(p string) bool {
+	if p == "" || p == "/" {
+		return true
+	}
+	switch strings.ToLower(path.Ext(p)) {
+	case ".html", ".js", ".css", ".json", ".map":
+		return true
+	}
+	return false
 }

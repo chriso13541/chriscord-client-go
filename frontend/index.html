@@ -3698,7 +3698,11 @@ function setAutoJoin(s,on){
 async function autoJoinServer(){
   if(autoJoinTried)return;
   autoJoinTried=true;
-  const s=(state.servers||[]).find(isAutoJoin);
+  // Just reloaded with Ctrl+Shift+R (reloadApp): back to the server you
+  // were on, rather than the auto-join one.
+  let reopen=null;
+  try{reopen=JSON.parse(sessionStorage.getItem('reopenServer')||'null');sessionStorage.removeItem('reopenServer');}catch{}
+  const s=(reopen&&(state.servers||[]).find(x=>x.domain===reopen.domain))||(state.servers||[]).find(isAutoJoin);
   if(!s)return;
   const btn=document.querySelector(`.server-card[data-domain="${CSS.escape(s.domain)}"] .connect-server-btn`);
   if(btn)btn.disabled=true;
@@ -6335,9 +6339,22 @@ function kbPageMouse(e){
 // same keys (it runs instead).
 function kbBuiltIn(e){
   if(!(e.ctrlKey&&e.shiftKey)||e.altKey||e.metaKey)return;
+  // Ctrl+Shift+R: reload the app's page (reloadApp).
+  if(e.code==='KeyR'&&!keybinds.some(b=>b.key&&kbSameCombo(b,{key:'KeyR',mods:['Ctrl','Shift']}))){e.preventDefault();reloadApp();return;}
   const run={KeyM:'toggle_mute',KeyD:'toggle_deafen'}[e.code];if(!run)return;
   if(keybinds.some(b=>b.key&&kbSameCombo(b,{key:e.code,mods:['Ctrl','Shift']})))return;
   e.preventDefault();kbRun(run);
+}
+// Ctrl+Shift+R: the page loaded again, fresh, without restarting the app —
+// for a new version's page, or when something on screen looks stuck. The
+// server you're on is left cleanly first (the page and the app must agree
+// on what's connected) and opened again after; a call ends, so that asks.
+async function reloadApp(){
+  if((inMyCall()||state.callAway)&&!confirm('Reload Chriscord? You\u2019ll leave the call you\u2019re in.'))return;
+  const s=state.wsConnected&&state.domain?(state.servers||[]).find(x=>bareDomain(x.domain)===bareDomain(state.domain)):null;
+  try{if(s)sessionStorage.setItem('reopenServer',JSON.stringify({domain:s.domain}));}catch{}
+  try{if(state.wsConnected||state.callAway)await goBack();}catch{}
+  location.reload();
 }
 // ── What each action does ──
 function kbRun(action){
