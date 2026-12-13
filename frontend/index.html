@@ -4586,7 +4586,7 @@ function renderServers(){
       try{await doConnect(domain,key);}catch(err){/* doConnect already toasted */}
       finally{btn.disabled=false;}
     });
-    card.querySelector('.remove-btn').addEventListener('click',async e=>{e.stopPropagation();state.servers=await window.go.main.App.RemoveServer(e.currentTarget.dataset.domain);renderServers();});
+    card.querySelector('.remove-btn').addEventListener('click',async e=>{e.stopPropagation();const d=e.currentTarget.dataset.domain;state.servers=await window.go.main.App.RemoveServer(d);forgetServerView(d);renderServers();});
     card.querySelector('.edit-server-btn').addEventListener('click',e=>{e.stopPropagation();openEditServer(s);});
     card.querySelector('.autojoin-btn').addEventListener('click',e=>{e.stopPropagation();setAutoJoin(s,!isAutoJoin(s));});
     card.addEventListener('pointerdown',e=>startServerDrag(e,card));
@@ -5184,6 +5184,10 @@ async function doConnect(domain,serverKey,inviteCode=''){
     toast('Your call ended when you switched servers.',true);
   }
   state.username=await window.go.main.App.GetUsername();
+  // From the server you were on (onServerSwitched kept it), or a server
+  // you've been on before: what it showed then comes straight back.
+  if(state.domain&&bareDomain(state.domain)!==bareDomain(domain)&&!viewCache.has(bareDomain(state.domain)))saveServerView();
+  const kept=viewCache.get(bareDomain(domain));
   state.domain=domain;
   state.rooms=[];state.boardsByRoom={};state.expandedRooms=new Set();state.unreadBoards=new Set();state.mentionCounts={};
   state.selectedRoomId=null;state.selectedBoardId=null;state.messages=[];
@@ -5198,12 +5202,97 @@ async function doConnect(domain,serverKey,inviteCode=''){
   serverBannerAt=-1; // a different server: forget the last one's banner
   state.serverDescription='';closeServerInfo();document.getElementById('server-info-btn').classList.add('hidden');
   const hdr=document.getElementById('sidebar-header');hdr.classList.remove('has-banner');hdr.classList.remove('anim-paused');document.getElementById('sidebar-banner-img').removeAttribute('src');
+  serverBannerURL='';
+  if(kept)restoreServerView(kept,domain);
   showChatScreen();
   renderServerRail();
-  refreshServerMeta();
-  await loadRooms();
+  if(kept){
+    // Its members as they were, unless the server's sent them already
+    // (coming back to your call's server, Go replays them at once).
+    if(!lastUsersPayload&&kept.users){lastUsersPayload=kept.users;renderMembers(kept.users);}
+    renderSidebar();
+    const inList=kept.selectedBoardId&&Object.values(state.boardsByRoom).some(l=>(l||[]).some(b=>b.id===kept.selectedBoardId));
+    refreshServerMeta();
+    if(inList){
+      selectBoard(kept.selectedBoardId,kept.selectedBoardName,kept.selectedRoomId); // (its messages from msgCache)
+      refreshRoomsAndBoards(); // anything that changed while it was off screen
+    }
+    else await loadRooms();
+  }
+  else{
+    refreshServerMeta();
+    await loadRooms();
+  }
   loadOutbox(); // messages with files that didn't get sent last time
   applyVoiceState(mergedVoice()); // the call's channel, on top of this server's (if it's elsewhere)
+}
+
+// ── SERVER VIEW CACHE ────────────────────────────────────────────
+// Going back to a server you've had open shows it as you left it — its
+// channels, the channel you were in and its messages, its banner, theme,
+// roles and emoji — straight away, and then brings it up to date from the
+// server behind the scenes (only what changed is redrawn). Channels you've
+// looked at show their messages at once too, on any server. All in memory:
+// gone when the app closes (or you switch account), never written to disk.
+//   viewCache: bare domain → what the server's screen showed (saveServerView)
+//   msgCache:  "domain|board" → a channel's newest messages, most recent last
+const viewCache=new Map(),msgCache=new Map();
+const MSG_CACHE_BOARDS=40,MSG_CACHE_KEEP=150;
+const msgCacheKey=boardId=>bareDomain(state.domain)+'|'+boardId;
+// The open channel's messages, kept for coming back to it (only the live
+// end: an old stretch you jumped to isn't what the channel looks like now).
+function cacheBoardMessages(){
+  const id=state.selectedBoardId;
+  if(!state.domain||!id||!state.viewingLive||!state.messages?.length)return;
+  const k=msgCacheKey(id),kept=state.messages.slice(-MSG_CACHE_KEEP);
+  msgCache.delete(k); // (re-added last: most recently used)
+  msgCache.set(k,{messages:kept,exhausted:state.exhaustedBoards.has(id)&&kept.length===state.messages.length});
+  while(msgCache.size>MSG_CACHE_BOARDS)msgCache.delete(msgCache.keys().next().value);
+}
+// The server on screen as it is now, for coming back to.
+function saveServerView(){
+  if(!state.domain)return;
+  cacheBoardMessages();
+  viewCache.set(bareDomain(state.domain),{
+    rooms:state.rooms,boardsByRoom:state.boardsByRoom,expandedRooms:new Set(state.expandedRooms),
+    unreadBoards:new Set(state.unreadBoards),mentionCounts:{...(state.mentionCounts||{})},
+    selectedRoomId:state.selectedRoomId,selectedBoardId:state.selectedBoardId,selectedBoardName:state.selectedBoardName,
+    serverName:state.serverName,serverOwner:state.serverOwner,serverDescription:state.serverDescription,
+    roles:state.roles,memberRoles:state.memberRoles,permsV2:state.permsV2,myPerms:state.myPerms,
+    nicknames:state.nicknames,globalNicknames:state.globalNicknames,
+    custom:[CUSTOM_BY_ID,CUSTOM_BY_NAME,STICKER_BY_ID],
+    theme:state.serverTheme,users:lastUsersPayload,
+  });
+}
+// A removed server: nothing of it kept.
+function forgetServerView(domain){
+  const key=bareDomain(domain);
+  viewCache.delete(key);
+  for(const k of [...msgCache.keys()])if(k.startsWith(key+'|'))msgCache.delete(k);
+  for(const m of [bannerByServer,themeBgByServer]){const v=m.get(key);if(v?.url)URL.revokeObjectURL(v.url);m.delete(key);}
+}
+// doConnect, with a kept view of the server it's opening: put it back
+// (before the chat screen's drawn), so nothing shows empty first.
+function restoreServerView(v,domain){
+  Object.assign(state,{
+    rooms:v.rooms,boardsByRoom:v.boardsByRoom,expandedRooms:new Set(v.expandedRooms),
+    unreadBoards:new Set(v.unreadBoards),mentionCounts:{...v.mentionCounts},
+    serverOwner:v.serverOwner,serverDescription:v.serverDescription,
+    roles:v.roles,memberRoles:v.memberRoles,permsV2:v.permsV2,myPerms:v.myPerms,
+    nicknames:v.nicknames,globalNicknames:v.globalNicknames,
+  });
+  const saved=(state.servers||[]).find(s=>s.domain===domain);
+  if(!saved?.custom_name&&v.serverName)state.serverName=v.serverName; // the server's own name, as it was
+  [CUSTOM_BY_ID,CUSTOM_BY_NAME,STICKER_BY_ID]=v.custom;
+  setServerTheme(v.theme,domain); // its background's kept too (themeBgByServer): no flash of yours
+  showKeptBanner(domain);
+  document.getElementById('server-info-btn').classList.remove('hidden');
+}
+// The banner as last fetched for this server, shown at once (refreshServerMeta
+// then checks it's still current).
+function showKeptBanner(domain){
+  const b=bannerByServer.get(bareDomain(domain));
+  if(b)showServerBanner(b.at,b.url);
 }
 
 // ── SERVER RAIL ──────────────────────────────────────────────────
@@ -5366,6 +5455,7 @@ function confirmRemoveServer(s){
       if(here)await goBack(); // (its call, and one on another server, end with it)
       else if(callIsAwayOn(s.domain))await leaveVoiceHere(); // hangs up and closes its connection
       state.servers=await window.go.main.App.RemoveServer(s.domain);
+      forgetServerView(s.domain);
       if(isAutoJoin(s))setAutoJoin(s,false);
       renderServers(); // (the rail too)
       toast(`Removed ${shown}`);
@@ -5385,6 +5475,7 @@ function onServerSwitched(){
   const p=pendingSwitch;
   if(!p||p.done)return;
   p.done=true;
+  saveServerView(); // the server being left, as it is now (to come back to)
   // Back on the call's server: its last voice_state (kept while it was off
   // screen) is the server on screen's again, until it sends a newer one.
   const backVoice=p.back?state.callAway?.payload||null:null;
@@ -5449,6 +5540,17 @@ function dataURLToBlob(dataUrl){
 // Server name, description, banner and crowned owner, as set in the admin
 // panel. Re-run whenever the server says its settings changed.
 let serverBannerAt=-1, serverBannerURL='';
+// Each server's banner (a blob: URL) by bare domain, with its updated_at:
+// kept while the app's open, so going back to a server shows it at once.
+const bannerByServer=new Map();
+function showServerBanner(at,url){
+  serverBannerAt=at;
+  if(serverBannerURL===url)return;
+  serverBannerURL=url;
+  const header=document.getElementById('sidebar-header'),bannerImg=document.getElementById('sidebar-banner-img');
+  header.classList.toggle('has-banner',!!url);
+  if(url){bannerImg.src=url;limitBannerAnimation(header,url);}else bannerImg.removeAttribute('src');
+}
 async function refreshServerMeta(){
   const domain=state.domain;if(!domain)return;
   loadPlugins();
@@ -5470,10 +5572,9 @@ async function refreshServerMeta(){
   document.getElementById('server-info-btn').classList.remove('hidden'); // (invites live here, so it's always there)
   if(serverInfoOpen)renderServerInfo();
   document.getElementById('msg-search-input').placeholder='Search '+state.serverName;
-  const header=document.getElementById('sidebar-header');
-  const at=info?.banner_updated_at||0;
-  if(at!==serverBannerAt){
-    serverBannerAt=at;
+  const at=info?.banner_updated_at||0,key=bareDomain(domain),kept=bannerByServer.get(key);
+  if(kept&&kept.at===at)showServerBanner(at,kept.url); // (shown already, if it came back from the cache)
+  else{
     let url='';
     if(at){
       try{
@@ -5484,12 +5585,13 @@ async function refreshServerMeta(){
         else console.warn('server banner: server reported one, but none came back');
       }catch(err){console.error('server banner: fetch failed:',err);}
     }
-    if(state.domain!==domain){if(url)URL.revokeObjectURL(url);return;}
-    if(serverBannerURL)URL.revokeObjectURL(serverBannerURL);
-    serverBannerURL=url;
-    header.classList.toggle('has-banner',!!url);
-    const bannerImg=document.getElementById('sidebar-banner-img');
-    if(url){bannerImg.src=url;limitBannerAnimation(header,url);}else bannerImg.removeAttribute('src');
+    const old=bannerByServer.get(key);
+    if(old?.url&&old.url!==url&&old.url!==serverBannerURL)URL.revokeObjectURL(old.url);
+    bannerByServer.set(key,{at,url});
+    if(state.domain!==domain)return; // kept for when it's back on screen
+    const was=serverBannerURL;
+    showServerBanner(at,url);
+    if(was&&was!==url&&was===old?.url)URL.revokeObjectURL(was);
   }
   refreshMemberList();
 }
@@ -7149,7 +7251,9 @@ function markBoardUnread(boardId){
 }
 async function selectBoard(boardId,boardName,roomId){
   if(state.selectedBoardId===boardId)return;
-  state.selectedBoardId=boardId;state.selectedBoardName=boardName;state.selectedRoomId=roomId??state.selectedRoomId;state.messages=[];clearAttachQueue();
+  cacheBoardMessages(); // the channel being left, for coming back to it
+  const kept=state.domain?msgCache.get(msgCacheKey(boardId)):null;
+  state.selectedBoardId=boardId;state.selectedBoardName=boardName;state.selectedRoomId=roomId??state.selectedRoomId;state.messages=kept?kept.messages.slice():[];clearAttachQueue();
   updateTitlebarLocation();
   cancelReply();
   state.unreadBoards.delete(boardId);
@@ -7163,7 +7267,15 @@ async function selectBoard(boardId,boardName,roomId){
   document.getElementById('msg-input').disabled=false;document.getElementById('send-btn').disabled=false;document.getElementById('attach-btn').disabled=false;document.getElementById('emoji-btn').disabled=false;
   applyPermissionUI();
   document.getElementById('msg-input').focus();
-  document.getElementById('messages').innerHTML='<div class="msg-placeholder">Loading history…</div>';
+  if(kept){
+    // Seen before: its messages straight away; the server's history then
+    // brings them up to date (and is only redrawn if anything changed).
+    state.oldestByBoard[boardId]=kept.messages[0]?.id||null;
+    if(kept.exhausted)state.exhaustedBoards.add(boardId);else state.exhaustedBoards.delete(boardId);
+    state.viewingLive=true;
+    renderMessages();updateJumpToPresentVisibility();
+  }
+  else document.getElementById('messages').innerHTML='<div class="msg-placeholder">Loading history…</div>';
   renderSidebar();
   setLastBoard(state.domain,state.selectedRoomId,boardId,boardName);
   if(pinsWereOpen)showPinnedMessages(); // the pins list follows you to the new channel
@@ -9933,6 +10045,7 @@ function paintOutboxFile(f){
 }
 
 async function goBack(){
+  if(state.wsConnected)saveServerView();
   rosterLastState='';rosterWaitingCount=0;rosterForksSeen.clear();closeRosterModal();
   rosterPendingSeen=-1;document.getElementById('roster-pending')?.classList.add('hidden');
   closePluginPop();plug.list=[];plug.panels=new Map();renderPluginBar();document.getElementById('plug-reply')?.classList.add('hidden');
@@ -13967,19 +14080,25 @@ function effectiveAppearance(){
   const t=state.serverTheme;
   return {base:t.base||null,accent:t.accent||null,blur:t.blur??30,dim:t.dim??40,image:t.bg_updated_at?serverThemeBgURL:''};
 }
+// Each server's theme background (blob: URL) by bare domain, with its
+// bg_updated_at: going back to a server shows it without fetching again.
+const themeBgByServer=new Map();
 async function setServerTheme(theme,domain){
   state.serverTheme=theme||null;
   const at=theme?.bg_updated_at||0;
-  if(at!==serverThemeBgAt){
-    serverThemeBgAt=at;
+  const key=domain?bareDomain(domain):'',kept=key?themeBgByServer.get(key):null;
+  if(kept&&kept.at===at){serverThemeBgAt=at;serverThemeBgURL=kept.url;}
+  else if(!at){serverThemeBgAt=0;serverThemeBgURL='';}
+  else if(key||at!==serverThemeBgAt){
     let url='';
-    if(at){
-      try{const d=await window.go.main.App.FetchServerThemeBackground();if(d)url=URL.createObjectURL(dataURLToBlob(d));}
-      catch(err){console.error('server theme background: fetch failed:',err);}
+    try{const d=await window.go.main.App.FetchServerThemeBackground();if(d)url=URL.createObjectURL(dataURLToBlob(d));}
+    catch(err){console.error('server theme background: fetch failed:',err);}
+    if(key){
+      if(kept?.url&&kept.url!==url)URL.revokeObjectURL(kept.url);
+      themeBgByServer.set(key,{at,url});
     }
-    if(domain!==undefined&&state.domain!==domain){if(url)URL.revokeObjectURL(url);return;}
-    if(serverThemeBgURL)URL.revokeObjectURL(serverThemeBgURL);
-    serverThemeBgURL=url;
+    if(domain!==undefined&&state.domain!==domain)return; // kept for when it's back on screen
+    serverThemeBgAt=at;serverThemeBgURL=url;
   }
   applyAppearance();
   updateOverrideHint();
@@ -16818,12 +16937,21 @@ function init(){
     const msgs=Array.isArray(payload)?payload:(payload?.messages??[]);
     const boardId=payload?.board_id??null;
     if(boardId&&boardId!==state.selectedBoardId)return;
-    state.messages=msgs;
-    state.oldestByBoard[state.selectedBoardId]=msgs[0]?.id||null;
-    if(msgs.length<HISTORY_PAGE)state.exhaustedBoards.add(state.selectedBoardId);
-    else state.exhaustedBoards.delete(state.selectedBoardId);
-    state.viewingLive=true;
-    renderMessages();
+    // Shown from the cache (selectBoard) and nothing's changed: the newest
+    // ones match what's on screen, so leave it as it is (older ones loaded
+    // before stay, and so does where you've scrolled to).
+    const sig=m=>JSON.stringify(m);
+    const shown=state.messages,tail=shown.slice(-msgs.length);
+    const same=state.viewingLive&&msgs.length>0&&tail.length===msgs.length&&msgs.every((m,i)=>sig(m)===sig(tail[i]))
+      &&(shown.length===msgs.length||msgs.length>=HISTORY_PAGE);
+    if(!same){
+      state.messages=msgs;
+      state.oldestByBoard[state.selectedBoardId]=msgs[0]?.id||null;
+      if(msgs.length<HISTORY_PAGE)state.exhaustedBoards.add(state.selectedBoardId);
+      else state.exhaustedBoards.delete(state.selectedBoardId);
+      state.viewingLive=true;
+      renderMessages();
+    }
     updateJumpToPresentVisibility();
     for(let i=historyWaiters.length-1;i>=0;i--)if(historyWaiters[i].board===state.selectedBoardId){historyWaiters[i].res();historyWaiters.splice(i,1);}
   });
