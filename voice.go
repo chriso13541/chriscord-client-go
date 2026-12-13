@@ -472,6 +472,25 @@ func (a *App) ToggleDeafen() bool {
 	return newState
 }
 
+// SetVoiceMuteState sets mute and deafen to exactly what's asked
+// (deafened mutes too) — unlike the toggles, saying it twice changes
+// nothing. The page uses it to put back how you were before rejoining a
+// call (a server restart, a dropped connection), and says it *before* the
+// join: join_voice carries it and the mic is gated from the first packet,
+// so there's no moment of open mic. Only you change these: nothing the
+// server sends does (see handleMessage's voice_removed / voice_moved).
+func (a *App) SetVoiceMuteState(muted, deafened bool) {
+	muted = muted || deafened
+	a.voiceDeafened.Store(deafened)
+	a.voiceMuted.Store(muted)
+	a.voiceMu.Lock()
+	session := a.voice
+	a.voiceMu.Unlock()
+	if session != nil {
+		a.sendVoiceMuteState(session.boardID, muted, deafened)
+	}
+}
+
 // IsDeafened reports the current deafen state, for the UI to sync
 // against without toggling it.
 func (a *App) IsDeafened() bool {

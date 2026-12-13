@@ -1554,8 +1554,9 @@ func (a *App) handleMessage(raw []byte) {
 			// channel change): the server has taken us out; hang up here.
 			a.stopVoiceSession()
 			a.e2ee.end()
-			a.voiceMuted.Store(false)
-			a.voiceDeafened.Store(false)
+			// Mute and deafen stay as you set them: the server ending your
+			// call never turns your mic on for the next one (and the
+			// buttons, which aren't told, would have said muted).
 			runtime.EventsEmit(a.ctx, "voice:removed", msg.DeniedMsg)
 		case "voice_move":
 			if away { break }
@@ -1575,8 +1576,7 @@ func (a *App) handleMessage(raw []byte) {
 				a.stopVoiceSession()
 			}
 			a.e2ee.end()
-			a.voiceMuted.Store(false)
-			a.voiceDeafened.Store(false)
+			// (Mute and deafen stay as you set them — see voice_removed.)
 			runtime.EventsEmit(a.ctx, "voice:moved", msg.BoardID)
 		case "roster_changed":
 			a.roster.changed() // roster_app.go (this server's: the link has its own)

@@ -5096,10 +5096,14 @@ async function rejoinVoiceAfterReconnect(){
   if(!state.wsConnected||state.voiceHere)return; // already back in a call on this device
   const others=(state.voiceChannels[r.boardId]||[]).filter(u=>u!==state.username);
   try{
+    // Muted / deafened as you were, set before joining (so the join says
+    // so and the mic's gated from its first packet). This used to *toggle*
+    // after joining — but the app had kept your mute all along, so the
+    // toggle flipped it off: a server restart unmuted you.
+    await window.go.main.App.SetVoiceMuteState(!!(r.muted||r.deafened),!!r.deafened);
     await window.go.main.App.JoinVoiceChannel(r.boardId,localStorage.getItem('audioMicLabel')||'',localStorage.getItem('audioSpeakerLabel')||'',others);
     state.voiceHere=r.boardId;updateVoiceConnectedBar();renderSidebar();
-    if(r.deafened){setDeafenButtonState(await window.go.main.App.ToggleDeafen());setMuteButtonState(await window.go.main.App.IsMuted());}
-    else if(r.muted)setMuteButtonState(await window.go.main.App.ToggleMute());
+    setDeafenButtonState(await window.go.main.App.IsDeafened());setMuteButtonState(await window.go.main.App.IsMuted());
     playSound('join'); // you never left the list, so the snapshot itself won't play it
     if(r.camera&&!cam.on&&!cam.starting)restoreCameraAfterRejoin();
     restoreWatchesAfterRejoin(r);
@@ -6112,7 +6116,10 @@ function updateDock(){
 function setMuteButtonState(muted){
   const btn=document.getElementById('voice-mute-btn');
   if(!btn)return;
-  if(typeof muted==='boolean')btn.classList.toggle('muted',muted);
+  if(typeof muted==='boolean'){
+    btn.classList.toggle('muted',muted);
+    try{localStorage.setItem('voiceMuted',muted?'1':'0');}catch{} // (kept for next time the app opens)
+  }
   muted=btn.classList.contains('muted');
   const server=!!state.voiceHere&&!!state.voiceServerMuted?.has(state.username);
   btn.classList.toggle('server',server);
@@ -6123,7 +6130,10 @@ function setMuteButtonState(muted){
 function setDeafenButtonState(deafened){
   const btn=document.getElementById('voice-deafen-btn');
   if(!btn)return;
-  if(typeof deafened==='boolean')btn.classList.toggle('muted',deafened);
+  if(typeof deafened==='boolean'){
+    btn.classList.toggle('muted',deafened);
+    try{localStorage.setItem('voiceDeafened',deafened?'1':'0');}catch{}
+  }
   deafened=btn.classList.contains('muted');
   const server=!!state.voiceHere&&!!state.voiceServerDeafened?.has(state.username);
   btn.classList.toggle('server',server);
@@ -17434,7 +17444,12 @@ function init(){
   document.getElementById('voice-deafen-btn').addEventListener('click',toggleDeafen);
   document.getElementById('voice-mute-btn').addEventListener('click',toggleMute);
   document.getElementById('dock-stream-stop').addEventListener('click',()=>{if(scr.on||scr.starting){stopScreenShare();playSound('webcam_stop');}});
-  syncMuteButtons();updateDock();
+  // Muted / deafened as you left the app last time (as on iOS, and Discord).
+  {
+    const m=localStorage.getItem('voiceMuted')==='1',d=localStorage.getItem('voiceDeafened')==='1';
+    (m||d?window.go.main.App.SetVoiceMuteState(m||d,d):Promise.resolve()).catch(()=>{}).finally(syncMuteButtons);
+  }
+  updateDock();
   initNoiseSuppressionUI();
   initKeybinds(); // Settings → Keybinds, push to talk
   document.getElementById('voice-connected-name').addEventListener('click',()=>{
