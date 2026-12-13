@@ -86,6 +86,8 @@ export function CreateAccount(arg1:string,arg2:string,arg3:string):Promise<main.
 
 export function CreateBot(arg1:string,arg2:string,arg3:number):Promise<main.NewBotResult>;
 
+export function CheckServerBuild(arg1:string,arg2:string):Promise<main.ServerBuildCheck>;
+
 export function CreateInvite():Promise<main.InviteInfo>;
 
 export function CreateInviteFor(arg1:number):Promise<main.InviteInfo>;
@@ -237,6 +239,12 @@ export function ListShareSources():Promise<Array<main.ShareSource>>;
 export function LogOut():Promise<void>;
 
 export function MakerIdentity(arg1:string):Promise<main.BotLinkInfo>;
+
+export function ManageRemoveImage(arg1:string):Promise<void>;
+
+export function ManageRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function ManageUploadImage(arg1:string,arg2:string):Promise<void>;
 
 export function MemberIdentity(arg1:string):Promise<main.MemberIdentityView>;
 

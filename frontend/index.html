@@ -258,6 +258,81 @@ body.resizing-panels, body.resizing-panels * { cursor:col-resize !important; use
 #server-info-pop .sip-desc { font-size:.86rem; line-height:1.45; white-space:pre-wrap; word-break:break-word; color:var(--text); }
 #server-info-pop .sip-owner { margin-top:12px; font-size:.8rem; color:var(--text-muted); display:flex; align-items:center; gap:4px; }
 #server-info-pop .sip-owner .ic { width:14px; height:14px; color:var(--yellow); }
+/* Server version (server info card) */
+#server-info-pop .sip-ver { display:flex; gap:8px; align-items:flex-start; font-size:.84rem; line-height:1.35; }
+#server-info-pop .sip-ver > .ic { width:18px; height:18px; flex-shrink:0; margin-top:1px; }
+#server-info-pop .sip-ver.ok > .ic { color:var(--green); }
+#server-info-pop .sip-ver.warn > .ic { color:var(--yellow); }
+#server-info-pop .sip-ver.bad > .ic { color:var(--red-light); }
+#server-info-pop .sip-ver.muted > .ic { color:var(--text-muted); }
+#server-info-pop .sip-ver-title { font-weight:700; color:var(--text-strong); }
+#server-info-pop .sip-ver-sub { color:var(--text-muted); font-size:.78rem; margin-top:2px; }
+#server-info-pop .sip-ver-sub a, #server-info-pop .sip-ver-meta a { color:var(--accent); cursor:pointer; }
+#server-info-pop .sip-ver-meta { font-size:.76rem; color:var(--text-muted); margin:6px 0 0 26px; }
+#server-info-pop .sip-ver-note { font-size:.7rem; color:var(--text-muted); opacity:.8; margin:3px 0 0 26px; }
+/* Server Settings */
+.ss-modal { width:760px; max-width:95vw; height:min(620px,88vh); padding:0; display:flex; overflow:hidden; }
+.ss-nav { width:190px; flex-shrink:0; background:var(--bg-mid); padding:20px 10px; display:flex; flex-direction:column; gap:2px; }
+.ss-nav-title { font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; color:var(--text-muted); padding:0 10px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ss-tab { display:flex; align-items:center; gap:8px; background:none; border:none; color:var(--text-muted); font:inherit; font-size:.92rem; padding:7px 10px; border-radius:6px; cursor:pointer; text-align:left; }
+.ss-tab .ic { width:18px; height:18px; }
+.ss-tab:hover { background:var(--bg-light); color:var(--text); }
+.ss-tab.active { background:var(--bg-light); color:var(--text-strong); font-weight:600; }
+.ss-nav-hint { margin-top:auto; font-size:.72rem; color:var(--text-muted); padding:0 10px; line-height:1.4; }
+.ss-main { flex:1; min-width:0; overflow-y:auto; padding:24px 28px; position:relative; }
+.ss-main h2 { margin:0 0 14px; }
+.ss-close { position:absolute; top:14px; right:14px; background:none; border:none; color:var(--text-muted); cursor:pointer; padding:4px; border-radius:50%; display:flex; }
+.ss-close:hover { background:var(--bg-light); color:var(--text-strong); }
+.ss-loading { display:flex; justify-content:center; padding:60px 0; }
+.ss-label { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; color:var(--text-muted); margin-bottom:6px; }
+.ss-hint { font-size:.78rem; color:var(--text-muted); line-height:1.4; margin-top:6px; }
+.ss-hint .ic { width:14px; height:14px; vertical-align:-2px; }
+.ss-images { display:flex; gap:18px; align-items:flex-start; }
+.ss-img-block.grow { flex:1; min-width:0; }
+.ss-icon-prev { width:84px; height:84px; border-radius:50%; background-size:cover; background-position:center; display:flex; align-items:center; justify-content:center; font-size:2rem; font-weight:700; color:#fff; }
+.ss-banner-prev { height:84px; border-radius:8px; background:var(--bg-mid) center/cover; border:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:.82rem; }
+.ss-img-btns { display:flex; gap:6px; margin-top:8px; }
+.ss-img-btns .settings-secondary-btn { display:inline-flex; align-items:center; gap:5px; }
+.ss-img-btns .ic { width:16px; height:16px; }
+.ss-main .form-group { margin-top:16px; }
+.ss-main textarea { width:100%; box-sizing:border-box; resize:vertical; font:inherit; font-size:.9rem; padding:9px 12px; border-radius:6px; border:1px solid var(--border); background:var(--bg-darkest); color:var(--text-strong); outline:none; }
+.ss-main textarea:focus { border-color:var(--accent); }
+.ss-count { text-align:right; font-size:.72rem; color:var(--text-muted); margin-top:3px; }
+.ss-save-bar { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:18px; }
+.ss-saved { display:inline-flex; align-items:center; gap:4px; color:var(--green); font-size:.85rem; margin-right:auto; }
+.ss-saved .ic { width:16px; height:16px; }
+.ss-toolbar { display:flex; justify-content:flex-end; margin:12px 0; }
+.ss-toolbar .btn { display:inline-flex; align-items:center; gap:5px; }
+.ss-toolbar .ic { width:16px; height:16px; }
+.ss-cat { border:1px solid var(--border); border-radius:8px; margin-bottom:10px; overflow:hidden; }
+.ss-cat-head, .ss-ch { display:flex; align-items:center; gap:6px; padding:7px 10px; }
+.ss-cat-head { background:var(--bg-mid); font-weight:700; color:var(--text-strong); }
+.ss-cat-head > .ic { width:16px; height:16px; color:var(--text-muted); }
+.ss-cat-name, .ss-ch-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ss-ch { padding-left:28px; color:var(--text); font-size:.92rem; border-top:1px solid var(--border); }
+.ss-ch-name .ic { width:15px; height:15px; vertical-align:-2px; color:var(--text-muted); }
+.ss-ch:hover, .ss-cat-head:hover { background:var(--bg-light); }
+.ss-type { font-size:.68rem; font-weight:600; color:var(--text-muted); background:var(--bg-dark); border-radius:8px; padding:1px 7px; }
+.ss-lock { display:inline-flex; color:var(--yellow); }
+.ss-lock .ic { width:14px; height:14px; }
+.ss-acts { margin-left:auto; display:flex; gap:2px; opacity:.55; }
+.ss-cat-head:hover .ss-acts, .ss-ch:hover .ss-acts { opacity:1; }
+.ss-acts button { background:none; border:none; color:var(--text-muted); cursor:pointer; padding:3px; border-radius:4px; display:flex; }
+.ss-acts button:hover { background:var(--bg-dark); color:var(--text-strong); }
+.ss-acts button.danger:hover { color:var(--red-light); }
+.ss-acts .ic { width:17px; height:17px; }
+.ss-empty { padding:8px 10px 8px 28px; font-size:.8rem; color:var(--text-muted); border-top:1px solid var(--border); }
+.ss-cats > .ss-empty { border:1px dashed var(--border); border-radius:8px; padding:18px; text-align:center; }
+.ss-dialog { z-index:600; }
+.ss-dialog .modal { width:440px; }
+.form-group label.ss-check, label.ss-check { display:flex; align-items:center; gap:8px; font-size:.9rem; color:var(--text); cursor:pointer; padding:3px 0; margin:0; text-transform:none; letter-spacing:0; font-weight:400; }
+.form-group .ss-check input { width:auto; margin:0; padding:0; flex-shrink:0; accent-color:var(--accent); }
+.ss-check .ic { width:16px; height:16px; }
+.ss-roles { margin:6px 0 0 4px; max-height:180px; overflow-y:auto; padding:6px 10px; border:1px solid var(--border); border-radius:6px; background:var(--bg-darkest); }
+.ss-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+.ss-you { font-size:.7rem; color:var(--text-muted); background:var(--bg-mid); border-radius:6px; padding:0 6px; }
+.ss-types { display:flex; gap:18px; }
+.ss-p { color:var(--text-muted); margin:0 0 6px; font-size:.9rem; line-height:1.45; }
 .member-name { display:inline-flex; align-items:center; gap:4px; min-width:0; }
 body.no-react .msg-react-btn, body.no-react .reaction.add { display:none !important; }
 .btn-danger { background:var(--red); color:#fff; }
@@ -5571,6 +5646,7 @@ async function refreshServerMeta(){
   if(customName)state.serverName=customName; // your own name for it wins
   else if(info?.name){state.serverName=info.name;}
   state.serverOwner=info?.owner||'';
+  state.serverBuild=info?.build||null;
   loadRoles(); // (also when the crown moves — the owner can do everything)
   loadCustomEmojis();
   loadStickers();
@@ -5722,13 +5798,17 @@ function renderServerInfo(){
     <div class="sip-body"><div class="sip-name">${esc(state.serverName)}</div>
     ${state.serverDescription?`<div class="sip-label">About</div><div class="sip-desc">${renderTextWithLinks(state.serverDescription)}</div>`:''}
     ${state.serverOwner?`<div class="sip-owner">${icon('crown')}Owned by ${esc(state.serverOwner)}</div>`:''}
-    ${can(PERM.INVITE)?`<div class="sip-label">Invite people</div>
+    <div class="sip-label" style="margin-top:12px">Server version</div><div id="sip-version">${serverVersionHTML()}</div>
+    ${canManageServer()?`<div class="sip-label" style="margin-top:12px">Settings</div><button class="btn btn-ghost sip-bots-btn" id="sip-settings" type="button">${icon('settings')}Server Settings</button>`:''}
+    ${can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
     <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button><div class="sip-hint">Anyone with the link can join for ${INVITE_MINUTES} minutes. It doesn\u2019t contain the server\u2019s join key.</div>`}</div>`:''}
     <div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
     ${botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}</div>`;
   wireInvite(pop);
   pop.querySelector('#sip-bots')?.addEventListener('click',e=>{e.stopPropagation();openServerBots();});
   pop.querySelector('#sip-roster')?.addEventListener('click',e=>{e.stopPropagation();openRosterModal();});
+  pop.querySelector('#sip-settings')?.addEventListener('click',e=>{e.stopPropagation();closeServerInfo();openServerSettings();});
+  wireServerVersion(pop);
   const banner=pop.querySelector('.sip-banner'),ic=pop.querySelector('.sip-icon');
   const fallback=avatarColour(state.domain||state.serverName||'?');
   if(serverBannerURL)banner.style.backgroundImage=`url("${serverBannerURL}")`;
@@ -5756,6 +5836,362 @@ function initServerInfo(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&serverInfoOpen){e.stopImmediatePropagation();closeServerInfo();}},true);
   window.addEventListener('resize',closeServerInfo);
 }
+// ── SERVER VERSION ───────────────────────────────────────────────
+// Shown to everyone in the server info card. The server says which commit
+// of chriscord-server it was built from (/api/info "build"); the app checks
+// it against the official history it was built with (CheckServerBuild in
+// servermanage.go, no network): up to date, behind, out of date, or not an
+// official build at all (a fork, or someone's own changes). It's the
+// server's own word: an honest fork shows up as one, but a server set on
+// lying could name any official commit.
+const OFFICIAL_SERVER_REPO='https://github.com/chriso13541/chriscord-server';
+const serverBuildCheck={commit:'',state:'idle',res:null,err:''}; // state: idle | checking | done | error
+function canManageServer(){return state.permsVersion>=5&&(can(PERM.SERVER)||can(PERM.CHANNELS));}
+function shortDate(iso){const d=iso?new Date(iso):null;return d&&!isNaN(d)?d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'';}
+function plural(n,word){return `${n} ${word}${n===1?'':'s'}`;}
+function agoDays(n){return n<1?'less than a day':n<14?plural(n,'day'):n<60?plural(Math.round(n/7),'week'):plural(Math.round(n/30),'month');}
+function serverVersionHTML(){
+  const b=state.serverBuild;
+  const row=(ic,cls,title,sub)=>`<div class="sip-ver ${cls}">${icon(ic,ic==='progress_activity'?'spin':'')}<div><div class="sip-ver-title">${title}</div>${sub?`<div class="sip-ver-sub">${sub}</div>`:''}</div></div>`;
+  if(!b||b.name!=='chriscord-server')
+    return row('info','muted','Version unknown','This server doesn’t say which version it runs — it’s either older than version checks or not chriscord-server.');
+  const day=shortDate(b.commit_date);
+  if(!b.commit)
+    return row('info','muted',`chriscord-server ${esc(b.version||'')}`,'Built without its git commit, so it can’t be checked.');
+  const c=serverBuildCheck,official=c.state==='done'&&c.res.status!=='unofficial';
+  // Link the commit where it can actually be found.
+  const repo=official?OFFICIAL_SERVER_REPO:(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(b.repository||'')?b.repository:OFFICIAL_SERVER_REPO);
+  const line=`<div class="sip-ver-meta">chriscord-server ${esc(b.version||'')} · <a href="#" class="sip-ver-commit" data-url="${esc(repo+'/commit/'+b.commit)}">commit ${esc(b.commit.slice(0,7))}</a>${day?' · '+esc(day):''}</div>`;
+  const mod=b.modified?' Built with changes on top of that commit, so it isn’t exactly the official code.':'';
+  let status;
+  if(c.commit!==b.commit||c.state==='idle'||c.state==='checking')status=row('progress_activity','muted','Checking…','');
+  else if(c.state==='error')status=row('error','muted','Couldn’t check the version',esc(c.err));
+  else{
+    const r=c.res;
+    if(r.status==='newer')status=row('info','muted','Newer than this app knows','Its commit is newer than the latest official one this copy of Chriscord knows about. Update Chriscord to check it.');
+    else if(r.status==='unofficial')status=row('gpp_maybe','warn','Not an official build','Its commit isn’t part of the official chriscord-server history — it may be a fork or someone’s own changes.');
+    else if(r.status==='current')status=row(b.modified?'gpp_maybe':'verified_user',b.modified?'warn':'ok',b.modified?'Official, modified':'Official · up to date',b.modified?mod.trim():'Running the latest version.');
+    else if(r.status==='behind')status=row('update',b.modified?'warn':'ok',`Official · ${plural(r.behind,'update')} behind`,`The latest is ${agoDays(r.days_behind)} newer.${mod}`);
+    else status=row('warning','warn','Out of date',`Official, but ${plural(r.behind,'update')} and ${agoDays(r.days_behind)} behind the latest. Ask the owner to update it.${mod}`);
+  }
+  return status+line+`<div class="sip-ver-note">What the server reports about itself, checked against the official history this app came with.</div>`;
+}
+async function checkServerVersion(force){
+  const b=state.serverBuild,domain=state.domain;
+  if(!b?.commit||b.name!=='chriscord-server')return;
+  if(!force&&serverBuildCheck.commit===b.commit&&serverBuildCheck.state!=='idle')return;
+  Object.assign(serverBuildCheck,{commit:b.commit,state:'checking',res:null,err:''});
+  try{serverBuildCheck.res=await window.go.main.App.CheckServerBuild(b.commit,b.commit_date||'');serverBuildCheck.state='done';}
+  catch(err){serverBuildCheck.state='error';serverBuildCheck.err=String(err).replace(/^Error: /,'');}
+  if(serverBuildCheck.commit!==b.commit||state.domain!==domain)return;
+  const box=document.getElementById('sip-version');
+  if(serverInfoOpen&&box){box.innerHTML=serverVersionHTML();wireServerVersion(box);}
+}
+function wireServerVersion(root){
+  root.querySelector('.sip-ver-commit')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openExternalURL(e.currentTarget.dataset.url);});
+  root.querySelector('.sip-ver-retry')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();checkServerVersion(true);});
+  if(state.serverBuild?.commit&&serverBuildCheck.commit!==state.serverBuild.commit)checkServerVersion(false);
+}
+
+// ── SERVER SETTINGS ──────────────────────────────────────────────
+// For members whose roles have Manage Server (name, description, icon,
+// banner, join messages) or Manage Channels (create, edit and delete
+// categories and channels, and who can see private ones) — opened from
+// the server info card, or by right-clicking a channel or category. The
+// server checks every change itself (manage.rs); the join key, roles and
+// the rest stay in the owner's admin panel.
+const srvSet={tab:'',data:null,overlay:null,dirty:false};
+function ssCall(method,path,body){
+  return window.go.main.App.ManageRequest(method,path,body==null?'':JSON.stringify(body)).then(t=>t?JSON.parse(t):{});
+}
+const ssErr=err=>String(err).replace(/^Error: /,'');
+function openServerSettings(tab){
+  if(!canManageServer()){toast('You don’t have permission to manage this server',true);return;}
+  closeServerSettings();
+  const tabs=[can(PERM.SERVER)&&['overview','Overview','info'],can(PERM.CHANNELS)&&['channels','Channels','tag']].filter(Boolean);
+  srvSet.tab=tabs.some(t=>t[0]===tab)?tab:tabs[0][0];
+  const ov=document.createElement('div');ov.className='modal-overlay';ov.id='ss-overlay';
+  ov.innerHTML=`<div class="modal ss-modal" role="dialog" aria-label="Server Settings">
+    <div class="ss-nav"><div class="ss-nav-title">${esc(state.serverName)}</div>
+      ${tabs.map(([id,label,ic])=>`<button type="button" class="ss-tab" data-tab="${id}">${icon(ic)}${label}</button>`).join('')}
+      <div class="ss-nav-hint">The join key, roles and the rest are in the owner’s admin panel.</div></div>
+    <div class="ss-main"><button type="button" class="ss-close" title="Close">${icon('close')}</button><div id="ss-body"></div></div></div>`;
+  document.body.appendChild(ov);srvSet.overlay=ov;
+  ov.addEventListener('mousedown',e=>{if(e.target===ov)closeServerSettings();});
+  ov.querySelector('.ss-close').onclick=()=>closeServerSettings();
+  ov.querySelectorAll('.ss-tab').forEach(b=>b.onclick=()=>{if(srvSet.tab===b.dataset.tab)return;ssUnlessDirty(()=>{srvSet.tab=b.dataset.tab;renderServerSettings();});});
+  renderServerSettings();
+}
+function closeServerSettings(force){
+  if(!srvSet.overlay)return;
+  if(!force&&srvSet.dirty){ssUnlessDirty(()=>closeServerSettings(true));return;}
+  srvSet.overlay.remove();srvSet.overlay=null;srvSet.dirty=false;srvSet.data=null;
+}
+// Runs go(), asking first if Overview has unsaved changes.
+function ssUnlessDirty(go){
+  if(!srvSet.dirty){go();return;}
+  ssDialog('Discard changes?','<p class="ss-p">You have changes on Overview that haven\u2019t been saved.</p>','Discard',async()=>{srvSet.dirty=false;go();},true);
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||!srvSet.overlay)return;
+  if(document.querySelector('.ss-dialog'))return; // the dialog on top closes first
+  e.stopImmediatePropagation();closeServerSettings();
+},true);
+function renderServerSettings(){
+  if(!srvSet.overlay)return;
+  srvSet.dirty=false;
+  srvSet.overlay.querySelectorAll('.ss-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===srvSet.tab));
+  const body=srvSet.overlay.querySelector('#ss-body');
+  body.innerHTML=`<div class="ss-loading"><span class="spinner"></span></div>`;
+  (srvSet.tab==='overview'?renderSSOverview:renderSSChannels)(body).catch(err=>{
+    body.innerHTML=`<div class="error-msg">${esc(ssErr(err))}</div>`;
+  });
+}
+
+// Overview: name, description, icon, banner, join messages.
+async function renderSSOverview(body){
+  const d=await ssCall('GET','/api/manage/server');
+  // Text channels for the join message setting (only ones you can see).
+  const textChannels=[];
+  for(const r of (state.rooms||[]).filter(r=>r.room_type!=='voice')){
+    let bs=state.boardsByRoom?.[r.id];
+    if(!bs){try{bs=await window.go.main.App.GetBoards(r.id)||[];}catch{bs=[];}}
+    for(const b of bs)textChannels.push({id:b.id,name:b.name,category:r.name});
+  }
+  if(!srvSet.overlay||srvSet.tab!=='overview')return;
+  const iconUrl=(serverIconCache[state.domain]||serverIconMem[state.domain])?.url||'';
+  body.innerHTML=`<h2>Overview</h2>
+    <div class="ss-images">
+      <div class="ss-img-block"><div class="ss-label">Icon</div>
+        <div class="ss-icon-prev" id="ss-icon-prev"></div>
+        <div class="ss-img-btns"><button type="button" class="settings-secondary-btn" id="ss-icon-pick">${icon('image')}Change</button>${d.icon_updated_at?`<button type="button" class="btn btn-ghost" id="ss-icon-rm">Remove</button>`:''}</div></div>
+      <div class="ss-img-block grow"><div class="ss-label">Banner</div>
+        <div class="ss-banner-prev" id="ss-banner-prev">${d.banner_updated_at?'':'<span>No banner</span>'}</div>
+        <div class="ss-img-btns"><button type="button" class="settings-secondary-btn" id="ss-banner-pick">${icon('image')}Change</button>${d.banner_updated_at?`<button type="button" class="btn btn-ghost" id="ss-banner-rm">Remove</button>`:''}</div></div>
+    </div>
+    <div class="ss-hint">Pictures are cropped to fit from the middle; animated GIF, WebP and APNG are kept as they are. To frame one exactly, use the admin panel.</div>
+    <div class="form-group"><label for="ss-name">Server name</label><input id="ss-name" type="text" maxlength="${d.max_name_chars||64}" autocomplete="off" spellcheck="false"></div>
+    <div class="form-group"><label for="ss-desc">Description</label><textarea id="ss-desc" rows="4" maxlength="${d.max_description_chars||300}" placeholder="What’s this server about?"></textarea><div class="ss-count" id="ss-desc-count"></div></div>
+    <div class="form-group"><label for="ss-join">“Joined the server” messages</label>
+      <select id="ss-join"><option value="">First text channel (default)</option><option value="off">Off</option>
+        ${textChannels.map(c=>`<option value="${esc(c.id)}">#${esc(c.name)} — ${esc(c.category)}</option>`).join('')}</select>
+      <div class="ss-hint">Where “<i>name</i> joined the server.” appears when someone joins for the first time.</div></div>
+    <div class="error-msg hidden" id="ss-err"></div>
+    <div class="ss-save-bar"><span id="ss-saved" class="ss-saved hidden">${icon('check')}Saved</span><button type="button" class="btn btn-ghost" id="ss-reset" disabled>Reset</button><button type="button" class="btn btn-primary" id="ss-save" disabled>Save changes</button></div>`;
+  const $=id=>body.querySelector('#'+id);
+  const ip=$('ss-icon-prev');
+  if(iconUrl)ip.style.backgroundImage=`url("${iconUrl}")`;
+  else{ip.style.backgroundColor=avatarColour(state.domain||state.serverName||'?');ip.textContent=(d.name||'?')[0].toUpperCase();}
+  if(d.banner_updated_at&&serverBannerURL)$('ss-banner-prev').style.backgroundImage=`url("${serverBannerURL}")`;
+  const known=new Set(['','off',...textChannels.map(c=>c.id)]);
+  if(!known.has(d.join_channel))$('ss-join').insertAdjacentHTML('beforeend',`<option value="${esc(d.join_channel)}">A channel you can’t see</option>`);
+  const orig={name:d.name,description:d.description,join_channel:d.join_channel};
+  const fill=v=>{$('ss-name').value=v.name;$('ss-desc').value=v.description;$('ss-join').value=v.join_channel;};
+  const read=()=>({name:$('ss-name').value.trim(),description:$('ss-desc').value.trim(),join_channel:$('ss-join').value});
+  const update=()=>{
+    const v=read();srvSet.dirty=v.name!==orig.name||v.description!==orig.description||v.join_channel!==orig.join_channel;
+    $('ss-save').disabled=!srvSet.dirty||!v.name;$('ss-reset').disabled=!srvSet.dirty;
+    $('ss-desc-count').textContent=`${$('ss-desc').value.length} / ${d.max_description_chars||300}`;
+    if(srvSet.dirty)$('ss-saved').classList.add('hidden');
+  };
+  fill(orig);update();
+  ['ss-name','ss-desc','ss-join'].forEach(id=>$(id).addEventListener('input',update));
+  $('ss-reset').onclick=()=>{fill(orig);update();};
+  $('ss-save').onclick=async()=>{
+    const v=read(),btn=$('ss-save'),errEl=$('ss-err');btn.disabled=true;errEl.classList.add('hidden');
+    const changed={};for(const k of Object.keys(v))if(v[k]!==orig[k])changed[k]=v[k];
+    try{await ssCall('PUT','/api/manage/server',changed);Object.assign(orig,v);update();$('ss-saved').classList.remove('hidden');}
+    catch(err){errEl.textContent=ssErr(err);errEl.classList.remove('hidden');update();}
+  };
+  const pick=async kind=>{
+    let paths;try{paths=await window.go.main.App.PickImageFiles(kind==='icon'?'Choose a server icon':'Choose a server banner');}catch{return;}
+    if(!paths?.length)return;
+    try{
+      const raw=await window.go.main.App.ReadImageAsDataURL(paths[0]);
+      const url=isAnimatedImage(dataURLBytes(raw))?raw:await coverCrop(raw,...(kind==='icon'?[256,256]:[990,420]));
+      await window.go.main.App.ManageUploadImage(kind,url);
+      toast(kind==='icon'?'Server icon updated.':'Server banner updated.');
+      // (server_updated refreshes the sidebar; this redraws the previews)
+      if(!srvSet.dirty)setTimeout(()=>{if(srvSet.overlay&&srvSet.tab==='overview'&&!srvSet.dirty)renderServerSettings();},900);
+    }catch(err){toast('Couldn’t change it: '+ssErr(err),true);}
+  };
+  const remove=async kind=>{
+    try{await window.go.main.App.ManageRemoveImage(kind);toast(kind==='icon'?'Server icon removed.':'Server banner removed.');if(!srvSet.dirty)setTimeout(()=>{if(srvSet.overlay&&srvSet.tab==='overview'&&!srvSet.dirty)renderServerSettings();},600);}
+    catch(err){toast('Couldn’t remove it: '+ssErr(err),true);}
+  };
+  $('ss-icon-pick').onclick=()=>pick('icon');$('ss-banner-pick').onclick=()=>pick('banner');
+  $('ss-icon-rm')?.addEventListener('click',()=>remove('icon'));$('ss-banner-rm')?.addEventListener('click',()=>remove('banner'));
+}
+// A still picture cropped from the middle to w×h, in its own kind
+// (photos stay JPEG, anything that can be transparent PNG).
+function coverCrop(dataUrl,w,h){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onload=()=>{
+      const sc=Math.max(w/img.naturalWidth,h/img.naturalHeight),sw=w/sc,sh=h/sc;
+      const c=document.createElement('canvas');c.width=w;c.height=h;
+      const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+      x.drawImage(img,(img.naturalWidth-sw)/2,(img.naturalHeight-sh)/2,sw,sh,0,0,w,h);
+      resolve(/^data:image\/(jpeg|bmp)/.test(dataUrl)?c.toDataURL('image/jpeg',0.92):c.toDataURL('image/png'));
+    };
+    img.onerror=()=>reject(new Error('Couldn’t read that picture'));
+    img.src=dataUrl;
+  });
+}
+
+// Channels: every category and channel you can see, with who can see it.
+async function loadSSChannels(){srvSet.data=await ssCall('GET','/api/manage/channels');return srvSet.data;}
+async function renderSSChannels(body){
+  const d=await loadSSChannels();
+  if(!srvSet.overlay||srvSet.tab!=='channels')return;
+  const lock=x=>x.private?`<span class="ss-lock" title="Private: ${esc(ssRoleNames(x.role_ids))}">${icon('lock')}</span>`:'';
+  body.innerHTML=`<h2>Channels</h2>
+    <div class="ss-hint" style="margin-top:-6px">Changes show up for everyone straight away. Drag channels in the sidebar to reorder them.</div>
+    <div class="ss-toolbar"><button type="button" class="btn btn-primary" id="ss-new-cat">${icon('add')}Create Category</button></div>
+    <div class="ss-cats">${d.categories.length?d.categories.map(c=>`<div class="ss-cat" data-id="${esc(c.id)}">
+      <div class="ss-cat-head">${icon(c.room_type==='voice'?'volume_up':'tag')}<span class="ss-cat-name">${esc(c.name)}</span><span class="ss-type">${c.room_type==='voice'?'voice':'text'}</span>${lock(c)}
+        <span class="ss-acts"><button type="button" title="Create channel" data-act="new-ch">${icon('add')}</button><button type="button" title="Edit category" data-act="edit-cat">${icon('edit')}</button><button type="button" title="Delete category" data-act="del-cat" class="danger">${icon('delete')}</button></span></div>
+      ${c.channels.map(ch=>`<div class="ss-ch" data-id="${esc(ch.id)}"><span class="ss-ch-name">${c.room_type==='voice'?icon('volume_up'):'#'} ${esc(ch.name)}</span>${lock(ch)}
+        <span class="ss-acts"><button type="button" title="Edit channel" data-act="edit-ch">${icon('edit')}</button><button type="button" title="Delete channel" data-act="del-ch" class="danger">${icon('delete')}</button></span></div>`).join('')||'<div class="ss-empty">No channels yet</div>'}
+      ${c.hidden_channels?`<div class="ss-empty">+ ${plural(c.hidden_channels,'channel')} you can’t see</div>`:''}
+    </div>`).join(''):'<div class="ss-empty">No categories yet — create one to add channels.</div>'}</div>`;
+  body.querySelector('#ss-new-cat').onclick=()=>ssCategoryDialog(null);
+  body.querySelectorAll('.ss-cat').forEach(el=>{
+    const cat=d.categories.find(c=>c.id===el.dataset.id);
+    el.querySelector('[data-act="new-ch"]').onclick=()=>ssChannelDialog(cat,null);
+    el.querySelector('[data-act="edit-cat"]').onclick=()=>ssCategoryDialog(cat);
+    el.querySelector('[data-act="del-cat"]').onclick=()=>ssDeleteDialog('category',cat);
+    el.querySelectorAll('.ss-ch').forEach(row=>{
+      const ch=cat.channels.find(x=>x.id===row.dataset.id);
+      row.querySelector('[data-act="edit-ch"]').onclick=()=>ssChannelDialog(cat,ch);
+      row.querySelector('[data-act="del-ch"]').onclick=()=>ssDeleteDialog('channel',ch,cat);
+    });
+  });
+}
+function ssRoleNames(ids){
+  const names=(ids||[]).map(id=>srvSet.data?.roles.find(r=>r.id===id)?.name).filter(Boolean);
+  return names.length?names.join(', '):'only Administrators';
+}
+// After a change: the Channels tab (if it's open) and nothing else — the
+// sidebar follows the server's rooms_updated by itself.
+function ssChanged(){if(srvSet.overlay&&srvSet.tab==='channels')renderServerSettings();}
+// A small dialog on top of everything (also used from the sidebar's menus).
+function ssDialog(title,inner,okLabel,onOk,danger){
+  const ov=document.createElement('div');ov.className='modal-overlay ss-dialog';
+  ov.innerHTML=`<div class="modal"><h2>${esc(title)}</h2>${inner}<div class="error-msg hidden" data-err></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-no>Cancel</button><button type="button" class="btn ${danger?'btn-danger':'btn-primary'}" data-ok>${esc(okLabel)}</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>{ov.remove();document.removeEventListener('keydown',onKey,true);};
+  const onKey=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();close();}else if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='text'){e.preventDefault();ok.click();}};
+  document.addEventListener('keydown',onKey,true);
+  ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
+  ov.querySelector('[data-no]').onclick=close;
+  const ok=ov.querySelector('[data-ok]');
+  ok.onclick=async()=>{
+    ok.disabled=true;const errEl=ov.querySelector('[data-err]');errEl.classList.add('hidden');
+    try{await onOk(ov);close();}
+    catch(err){errEl.textContent=ssErr(err);errEl.classList.remove('hidden');ok.disabled=false;}
+  };
+  setTimeout(()=>ov.querySelector('input[type=text]')?.focus(),0);
+  return ov;
+}
+// Who can see it: everyone (who can see channels), or only some roles.
+function ssAccessHTML(x,d){
+  const priv=!!x?.private,chosen=new Set(x?.role_ids||[]);
+  const mine=new Set(d.my_role_ids||[]);
+  return `<div class="form-group"><label class="ss-check"><input type="checkbox" data-private ${priv?'checked':''}> Private — only some roles can see it</label>
+    <div class="ss-roles ${priv?'':'hidden'}" data-roles>${d.roles.length?d.roles.map(r=>`<label class="ss-check"><input type="checkbox" value="${esc(r.id)}" ${chosen.has(r.id)?'checked':''}><i class="ss-dot" style="background:${esc(r.color||'var(--text-muted)')}"></i>${esc(r.name)}${mine.has(r.id)?' <span class="ss-you">yours</span>':''}</label>`).join(''):'<div class="ss-hint">This server has no roles yet. The owner makes them in the admin panel.</div>'}
+      <div class="ss-hint">${d.sees_all?'Administrators and the owner always see everything.':'Include one of your own roles, or you won’t be able to see it yourself.'}</div></div></div>`;
+}
+function ssWireAccess(ov,d){
+  const box=ov.querySelector('[data-private]'),roles=ov.querySelector('[data-roles]');
+  box.onchange=()=>{
+    roles.classList.toggle('hidden',!box.checked);
+    // Starting private: tick your own roles, so you keep seeing it.
+    if(box.checked&&!d.sees_all&&![...roles.querySelectorAll('input:checked')].length)
+      roles.querySelectorAll('input').forEach(i=>{if((d.my_role_ids||[]).includes(i.value))i.checked=true;});
+  };
+}
+const ssReadAccess=ov=>{const p=ov.querySelector('[data-private]').checked;return {private:p,role_ids:p?[...ov.querySelectorAll('[data-roles] input:checked')].map(i=>i.value):[]};};
+async function ssEnsureData(){return srvSet.data||await ssCall('GET','/api/manage/channels');}
+async function ssCategoryDialog(cat){
+  let d;try{d=await ssEnsureData();}catch(err){toast(ssErr(err),true);return;}
+  const max=d.max_name_chars||64;
+  const ov=ssDialog(cat?'Edit Category':'Create Category',
+    `<div class="form-group"><label>Name</label><input type="text" data-name maxlength="${max}" autocomplete="off" spellcheck="false" value="${esc(cat?.name||'')}"></div>
+     ${cat?'':`<div class="form-group"><label>Type</label><div class="ss-types"><label class="ss-check"><input type="radio" name="ss-type" value="text" checked>${icon('tag')} Text</label><label class="ss-check"><input type="radio" name="ss-type" value="voice">${icon('volume_up')} Voice</label></div><div class="ss-hint">Every channel in a category is the same type as it.</div></div>`}
+     ${ssAccessHTML(cat,d)}`,
+    cat?'Save':'Create',
+    async ov=>{
+      const name=ov.querySelector('[data-name]').value.trim();if(!name)throw new Error('Give it a name');
+      const acc=ssReadAccess(ov);
+      if(cat){
+        const body={};if(name!==cat.name)body.name=name;
+        if(acc.private!==cat.private||acc.role_ids.join()!==(cat.role_ids||[]).join())Object.assign(body,acc);
+        if(Object.keys(body).length)await ssCall('PATCH','/api/manage/rooms/'+encodeURIComponent(cat.id),body);
+      }else await ssCall('POST','/api/manage/rooms',{name,room_type:ov.querySelector('input[name="ss-type"]:checked').value,...acc});
+      ssChanged();
+    });
+  ssWireAccess(ov,d);
+}
+async function ssChannelDialog(cat,ch){
+  let d;try{d=await ssEnsureData();}catch(err){toast(ssErr(err),true);return;}
+  cat=d.categories.find(c=>c.id===cat.id)||cat;
+  const max=d.max_name_chars||64,voice=cat.room_type==='voice';
+  const ov=ssDialog(ch?'Edit Channel':`Create ${voice?'Voice':'Text'} Channel`,
+    `<div class="form-group"><label>Name</label><input type="text" data-name maxlength="${max}" autocomplete="off" spellcheck="false" placeholder="${voice?'General':'general'}" value="${esc(ch?.name||'')}"></div>
+     <div class="ss-hint" style="margin:-6px 0 12px">In ${icon(voice?'volume_up':'tag')}<b>${esc(cat.name)}</b>${cat.private?' (private: its channels also need access to the category)':''}</div>
+     ${ssAccessHTML(ch,d)}`,
+    ch?'Save':'Create',
+    async ov=>{
+      const name=ov.querySelector('[data-name]').value.trim();if(!name)throw new Error('Give it a name');
+      const acc=ssReadAccess(ov);
+      if(ch){
+        const body={};if(name!==ch.name)body.name=name;
+        if(acc.private!==ch.private||acc.role_ids.join()!==(ch.role_ids||[]).join())Object.assign(body,acc);
+        if(Object.keys(body).length)await ssCall('PATCH','/api/manage/boards/'+encodeURIComponent(ch.id),body);
+      }else await ssCall('POST','/api/manage/boards',{room_id:cat.id,name,...acc});
+      ssChanged();
+    });
+  ssWireAccess(ov,d);
+}
+function ssDeleteDialog(kind,x,cat){
+  const isCat=kind==='category';
+  if(isCat&&x.hidden_channels){toast('This category has channels you can’t see, so you can’t delete it',true);return;}
+  const n=isCat?x.channels.length:0;
+  ssDialog(`Delete ${isCat?x.name:(cat?.room_type==='voice'?'':'#')+x.name}?`,
+    `<p class="ss-p">${isCat?(n?`This deletes the category, its ${plural(n,'channel')} and every message in them.`:'This deletes the category.'):'This deletes the channel and every message in it.'} It can’t be undone.</p>`,
+    'Delete',
+    async()=>{await ssCall('DELETE',`/api/manage/${isCat?'rooms':'boards'}/`+encodeURIComponent(x.id));ssChanged();},
+    true);
+}
+// Right-click in the sidebar, for members with Manage Channels.
+async function sidebarManageMenu(el,e){
+  if(state.permsVersion<5||!can(PERM.CHANNELS))return false;
+  const header=el.classList.contains('room-header');
+  const roomId=header?el.dataset.room:el.dataset.room,boardId=header?'':el.dataset.board;
+  const x=e.clientX,y=e.clientY;
+  const find=async()=>{const d=await ssEnsureData();srvSet.data=d;const cat=d.categories.find(c=>c.id===roomId);return {d,cat,ch:cat?.channels.find(b=>b.id===boardId)};};
+  const run=f=>async()=>{try{const r=await find();if(!r.cat)throw new Error('Not found — it may have just been deleted');f(r);}catch(err){toast(ssErr(err),true);}finally{if(!srvSet.overlay)srvSet.data=null;}};
+  const items=header?[
+    {label:'Create Channel',icon:'add',action:run(({cat})=>ssChannelDialog(cat,null))},
+    {label:'Edit Category',icon:'edit',action:run(({cat})=>ssCategoryDialog(cat))},
+    {label:'Create Category',icon:'add',action:()=>ssCategoryDialog(null)},
+    '-',
+    {label:'Delete Category',icon:'delete',danger:true,action:run(({cat})=>ssDeleteDialog('category',cat))},
+  ]:[
+    {label:'Edit Channel',icon:'edit',action:run(({cat,ch})=>ch?ssChannelDialog(cat,ch):toast('Not found',true))},
+    {label:'Create Channel',icon:'add',action:run(({cat})=>ssChannelDialog(cat,null))},
+    '-',
+    {label:'Delete Channel',icon:'delete',danger:true,action:run(({cat,ch})=>ch?ssDeleteDialog('channel',ch,cat):toast('Not found',true))},
+  ];
+  showContextMenu(items,x,y);
+  return true;
+}
+// The rooms list changed under an open Channels tab (someone else edited
+// something): show it.
+function ssRoomsUpdated(){if(srvSet.overlay&&srvSet.tab==='channels'&&!document.querySelector('.ss-dialog'))renderServerSettings();}
+
 // Re-draws the member list from the last payload (e.g. the crown moved).
 let lastUsersPayload=null;
 let lastLiveKey='';
@@ -14623,6 +15059,9 @@ function initContextMenus(){
       const items=window.e2eeMenuItems?window.e2eeMenuItems():[];
       if(items.length){showContextMenu(items,e.clientX,e.clientY);return;}
     }
+    // A category or channel in the sidebar: edit or delete it (Manage Channels).
+    const sbItem=e.target.closest('#room-list .room-header[data-room], #room-list .board-item[data-board], #room-list .voice-item[data-board]');
+    if(sbItem&&state.permsVersion>=5&&can(PERM.CHANNELS)){sidebarManageMenu(sbItem,e);return;}
     const memberRowEl=e.target.closest('.member-row[data-user]');
     if(memberRowEl){showContextMenu(memberMenu(memberRowEl.dataset.user,e),e.clientX,e.clientY);return;}
     // A server on the rail: what its card on the server list offers.
@@ -15118,8 +15557,9 @@ function initPanelResize(){
 // can't use so you're not offered it.
 const PERM={SEND:1,ATTACH:2,REACT:4,MANAGE:8,CONNECT:16,KICK:32,BAN:64,PIN:128,ADMIN:256,EMOJI:512,
   CREATE_EXPR:1<<10,VIEW:1<<11,HISTORY:1<<12,INVITE:1<<13,NICK:1<<14,MANAGE_NICKS:1<<15,EMBED:1<<16,
-  SPEAK:1<<17,VIDEO:1<<18,MUTE:1<<19,DEAFEN:1<<20,MOVE:1<<21,CHANNELS:1<<22,LISTEN:1<<23,BOTS:1<<24,IMPORT:1<<25};
-const PERM_ALL=(1<<26)-1;
+  SPEAK:1<<17,VIDEO:1<<18,MUTE:1<<19,DEAFEN:1<<20,MOVE:1<<21,CHANNELS:1<<22,LISTEN:1<<23,BOTS:1<<24,IMPORT:1<<25,
+  SERVER:1<<26};
+const PERM_ALL=(1<<27)-1;
 const PERM_DEFAULT=PERM.SEND|PERM.ATTACH|PERM.REACT|PERM.CONNECT|PERM.PIN|PERM.VIEW|PERM.HISTORY|PERM.INVITE|PERM.NICK|PERM.EMBED|PERM.SPEAK|PERM.VIDEO|PERM.LISTEN;
 // Servers from before these permissions existed didn't limit any of them:
 // treat them as allowed there (the moderation ones they can't do at all).
@@ -17150,7 +17590,7 @@ function init(){
   window.runtime.EventsOn('server:denied',m=>toast(m||'You don\u2019t have permission to do that',true));
   window.runtime.EventsOn('server:kicked',e=>handleKicked(e));
   window.runtime.EventsOn('chat:typing',e=>{if(e?.username&&e.username!==state.username)setRemoteTyping(e.username,!!e.typing);});
-  window.runtime.EventsOn('rooms:updated',()=>refreshRoomsAndBoards());
+  window.runtime.EventsOn('rooms:updated',()=>{refreshRoomsAndBoards();ssRoomsUpdated();});
   // The server on screen's voice channels, and (calllink.go) the call's
   // server's while it's off screen: the page sees them together.
   window.runtime.EventsOn('server:switched',()=>onServerSwitched());

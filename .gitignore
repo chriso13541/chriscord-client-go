@@ -45,3 +45,6 @@ Thumbs.db
 
 # FFmpeg build work folders (the finished ffmpeg/<os>/ffmpeg*.gz is kept)
 /ffmpeg/.build-*/
+
+# The official chriscord-server history, remade on every build (scripts/server-commits.sh)
+/servercommits/official.txt

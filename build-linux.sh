@@ -84,6 +84,9 @@ if [ "${REBUILD_FFMPEG:-0}" = 1 ] || ! ffmpeg_ok; then
 fi
 echo "== FFmpeg: built in ($(du -h ffmpeg/linux/ffmpeg.gz | cut -f1))"
 
+# The official chriscord-server history, built in (server version checks).
+sh scripts/server-commits.sh
+
 wails build -platform linux/amd64 -tags "$TAGS" "$@"
 
 BIN=build/bin/chriscord

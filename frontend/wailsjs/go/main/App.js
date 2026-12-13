@@ -170,6 +170,10 @@ export function CreateBot(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateBot'](arg1, arg2, arg3);
 }
 
+export function CheckServerBuild(arg1, arg2) {
+  return window['go']['main']['App']['CheckServerBuild'](arg1, arg2);
+}
+
 export function CreateInvite() {
   return window['go']['main']['App']['CreateInvite']();
 }
@@ -472,6 +476,18 @@ export function LogOut() {
 
 export function MakerIdentity(arg1) {
   return window['go']['main']['App']['MakerIdentity'](arg1);
+}
+
+export function ManageRemoveImage(arg1) {
+  return window['go']['main']['App']['ManageRemoveImage'](arg1);
+}
+
+export function ManageRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ManageRequest'](arg1, arg2, arg3);
+}
+
+export function ManageUploadImage(arg1, arg2) {
+  return window['go']['main']['App']['ManageUploadImage'](arg1, arg2);
 }
 
 export function MemberIdentity(arg1) {

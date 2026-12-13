@@ -1,0 +1,7 @@
+official.txt here is the official chriscord-server history (main): commit
+hashes and times, newest first. scripts/server-commits.sh writes it on every
+build, and it's built into the app (servermanage.go), which checks the
+version a server says it runs against it without asking anyone.
+
+It isn't committed (it'd change with every server commit). Without it the
+app still builds, and says it can't check server versions.

@@ -36,6 +36,18 @@ type ServerInfo struct {
 	MaxUploadMB     *uint64 `json:"max_upload_mb"`    // largest file it takes (0: no limit; nil: an older server that doesn't say)
 	PQSigs          bool   `json:"pq_sigs"`           // it carries ML-DSA signatures (pqsign.go)
 	RequireJoinV2   bool   `json:"require_join_v2"`   // it refuses the old sign-in: its member list should be quantum-safe only (roster.go: opPQOnly)
+	Build           *ServerBuild `json:"build,omitempty"` // which program and commit it runs (nil: an older server that doesn't say)
+}
+
+// ServerBuild is what a server says it was built from (chriscord-server
+// build_info.rs). CheckServerBuild (servermanage.go) checks the commit.
+type ServerBuild struct {
+	Name       string `json:"name"`        // "chriscord-server"
+	Version    string `json:"version"`     // its Cargo.toml version
+	Commit     string `json:"commit"`      // full git hash, "" if built outside git
+	CommitDate string `json:"commit_date"` // RFC 3339
+	Modified   bool   `json:"modified"`    // built with uncommitted changes
+	Repository string `json:"repository"`  // where it says it comes from
 }
 
 type ChallengeResponse struct {

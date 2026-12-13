@@ -101,6 +101,9 @@ rm -f build/bin/*.dll
 if [ -f build/bin/chriscord.exe ] && ! rm -f build/bin/chriscord.exe 2>/dev/null; then
   echo "build/bin/chriscord.exe is in use — close chriscord, then run this again." >&2; exit 1
 fi
+# The official chriscord-server history, built in (server version checks).
+sh scripts/server-commits.sh
+
 wails build -platform windows/amd64 -tags nolibopusfile -ldflags "-linkmode=external -extldflags=-static" "$@"
 
 EXE=build/bin/chriscord.exe
