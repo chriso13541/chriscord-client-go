@@ -1403,6 +1403,13 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
    the banner too, which stopped short of it with a square corner.) */
 #profile-popup .profile-card { max-height:min(520px, calc(100vh - 16px)); overflow:hidden; display:flex; flex-direction:column; }
 #profile-popup .pc-banner, #profile-popup .pc-avatar-wrap { flex-shrink:0; }
+/* The picture (and its status badge) always on top of the scrolling part
+   below it. A card long enough to scroll gets its own layer in the webview,
+   which painted over the picture's bottom edge where the two meet — a
+   pixel or two once zoom rounding nudges the body up — clipping the
+   status. Ranked above it, nothing can. */
+#profile-popup .pc-avatar-wrap { z-index:2; }
+#profile-popup .pc-body { position:relative; z-index:1; }
 #profile-popup .pc-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 /* The app's own scrollbar (no scrollbar-width here: setting it makes the
    webview drop the ::-webkit-scrollbar styling for the plain one), kept
