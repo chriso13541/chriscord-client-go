@@ -17,6 +17,10 @@
 #
 # Can't reach GitHub: the list already there is kept (with a warning), or,
 # with none, the app is built without one and says it can't check versions.
+# It never fails the build.
+#
+# Building from an export of the source (no .git: chriscord-dist's
+# builders) that already has the list: that list is used as it is.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,18 +28,23 @@ out=${1:-$here/servercommits/official.txt}
 url=${CHRISCORD_SERVER_URL:-https://github.com/chriso13541/chriscord-server}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/chriscord-server.git
 
-command -v git >/dev/null 2>&1 || { echo "server-commits: git is missing" >&2; exit 1; }
-
 echo "== official chriscord-server history ($url)"
+if [ ! -e "$here/.git" ] && [ -s "$out" ] && [ $# -eq 0 ]; then
+  echo "   using the list that came with the source ($(grep -cv '^#' "$out") commits)"
+  exit 0
+fi
 ok=1
-if [ -d "$cache" ]; then
+if ! command -v git >/dev/null 2>&1; then
+  echo "   warning: git is missing" >&2; ok=0
+elif [ -d "$cache" ]; then
   git --git-dir="$cache" fetch --quiet --force "$url" +refs/heads/main:refs/heads/main || ok=0
-else
-  mkdir -p "$(dirname "$cache")"
+elif mkdir -p "$(dirname "$cache")" 2>/dev/null; then
   git clone --quiet --bare --filter=tree:0 "$url" "$cache" || ok=0
+else
+  echo "   warning: can't write $(dirname "$cache")" >&2; ok=0
 fi
 
-if [ "$ok" = 0 ] || ! git --git-dir="$cache" rev-parse --verify --quiet refs/heads/main >/dev/null; then
+if [ "$ok" = 0 ] || ! git --git-dir="$cache" rev-parse --verify --quiet refs/heads/main >/dev/null 2>&1; then
   if [ -s "$out" ]; then
     echo "   warning: couldn't refresh it from GitHub; keeping the list from $(sed -n 's/^# main: [0-9a-f]* //p' "$out")" >&2
   else
@@ -44,7 +53,7 @@ if [ "$ok" = 0 ] || ! git --git-dir="$cache" rev-parse --verify --quiet refs/hea
   exit 0
 fi
 
-mkdir -p "$(dirname "$out")"
+mkdir -p "$(dirname "$out")" 2>/dev/null || { echo "   warning: can't write $out" >&2; exit 0; }
 tmp="$out.tmp.$$"
 {
   echo "# chriscord-server's official history (main), newest first: commit, commit time (Unix)."
