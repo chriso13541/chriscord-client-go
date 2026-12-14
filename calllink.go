@@ -455,6 +455,9 @@ func (a *App) linkMessage(l *callLink, raw []byte) {
 		return
 	}
 	switch msg.Type {
+	case "server_updated":
+		// Only its icon shows while you're on another server (the rail).
+		a.linkNotices.note(l.domain, "server", msg.Changed, func([]string) { a.emitServerUpdated(l.domain, []string{"icon"}) })
 	case "voice_state":
 		a.mu.Lock()
 		l.voiceState = raw

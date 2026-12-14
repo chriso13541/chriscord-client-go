@@ -58,6 +58,10 @@ export function CheckForUpdates() {
   return window['go']['main']['App']['CheckForUpdates']();
 }
 
+export function CheckServerBuild(arg1, arg2) {
+  return window['go']['main']['App']['CheckServerBuild'](arg1, arg2);
+}
+
 export function CheckUploadFiles(arg1) {
   return window['go']['main']['App']['CheckUploadFiles'](arg1);
 }
@@ -168,10 +172,6 @@ export function CreateAccount(arg1, arg2, arg3) {
 
 export function CreateBot(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateBot'](arg1, arg2, arg3);
-}
-
-export function CheckServerBuild(arg1, arg2) {
-  return window['go']['main']['App']['CheckServerBuild'](arg1, arg2);
 }
 
 export function CreateInvite() {
@@ -972,6 +972,10 @@ export function SetVideoEnabled(arg1) {
 
 export function SetVoiceDevices(arg1, arg2) {
   return window['go']['main']['App']['SetVoiceDevices'](arg1, arg2);
+}
+
+export function SetVoiceMuteState(arg1, arg2) {
+  return window['go']['main']['App']['SetVoiceMuteState'](arg1, arg2);
 }
 
 export function SetVoiceSmoothing(arg1) {

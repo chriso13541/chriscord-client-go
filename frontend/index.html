@@ -4830,11 +4830,17 @@ function applyServerIcon(el,domain){
 }
 function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);}
 const iconChecks=new Map(); // domain → in-flight check, so re-renders don't pile up requests
-function refreshServerIcon(domain,info){
+function refreshServerIcon(domain,info,again){
   // A check already running started from older information: let it finish,
-  // then look again with this (the server said its look just changed).
-  if(iconChecks.has(domain))return info?iconChecks.get(domain).then(()=>refreshServerIcon(domain,info)):iconChecks.get(domain);
+  // then look again with this (the server said its look just changed) —
+  // once: `again` stops it waiting on a check a second time.
+  if(iconChecks.has(domain))return info&&!again?iconChecks.get(domain).then(()=>refreshServerIcon(domain,info,true)):iconChecks.get(domain);
   const job=(async()=>{
+    // Never finish before iconChecks has this job: a check that needs no
+    // waiting (given the info, icon unchanged) would otherwise clear the
+    // entry before it was set, leave it there for good, and a later check
+    // would wait on it forever (which froze the page).
+    await null;
     try{
       info=info||await withTimeout(window.go.main.App.GetServerInfo(domain),5000);
       const at=info?.icon_updated_at||0,cached=serverIconCache[domain];
@@ -4853,24 +4859,11 @@ function refreshServerIcon(domain,info){
         else{el.style.backgroundImage='';el.textContent=(el.closest('.server-card')?.querySelector('.name')?.textContent||domain)[0].toUpperCase();}
       });
     }catch{/* server offline: keep whatever's cached */}
-    finally{iconChecks.delete(domain);}
+    finally{if(iconChecks.get(domain)===job)iconChecks.delete(domain);}
   })();
   iconChecks.set(domain,job);
   return job;
 }
-
-// Every server's icon, now and then: the one you're on says when its look
-// changes (server_updated), but the others in your list can't, so they're
-// asked every 10 minutes and when the window comes back to the front (at
-// most every 2) — rather than only when the server list is first drawn.
-let iconsCheckedAt=Date.now();
-function refreshAllServerIcons(){
-  iconsCheckedAt=Date.now();
-  (state.servers||[]).forEach(s=>refreshServerIcon(s.domain));
-}
-setInterval(refreshAllServerIcons,10*60*1000);
-window.addEventListener('focus',()=>{if(Date.now()-iconsCheckedAt>2*60*1000)refreshAllServerIcons();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-iconsCheckedAt>2*60*1000)refreshAllServerIcons();});
 
 // ── ADD SERVER MODAL ─────────────────────────────────────────────
 function openAddModal(d='',k=''){document.getElementById('f-domain').value=d;document.getElementById('f-key').value=k;document.getElementById('add-error').classList.add('hidden');document.getElementById('modal-add').classList.remove('hidden');document.getElementById('f-domain').focus();}
@@ -17591,7 +17584,16 @@ function init(){
     if(ev.pinned&&ev.by&&ev.by!==state.username)toast(`${ev.by} pinned a message`);
   });
   window.runtime.EventsOn('chat:users',payload=>{lastUsersPayload=payload||{};renderMembers(lastUsersPayload);refreshDisplayNames();refreshPresenceBadges();renderComposerHighlight();pluginsOnlineChanged(lastUsersPayload);});
-  window.runtime.EventsOn('server:updated',()=>refreshServerMeta());
+  // A server's look changed (bundled and flood-limited in Go: notices.go).
+  // The call's server, while you're on another: only its icon shows here.
+  // The one on screen: an icon alone is just the icon; anything else (or
+  // an older server that doesn't say) re-reads it all.
+  window.runtime.EventsOn('server:updated',e=>{
+    const domain=e?.domain,changed=e?.changed||[];
+    if(domain&&bareDomain(domain)!==bareDomain(state.domain||'')){refreshServerIcon(domain);return;}
+    if(changed.length&&changed.every(c=>c==='icon'))refreshServerIcon(state.domain);
+    else refreshServerMeta();
+  });
   // Roles changed: colours/permissions, and which channels you can see.
   window.runtime.EventsOn('server:roles',()=>{loadRoles();refreshRoomsAndBoards();});
   // Search: getting ready (opening or updating this computer's copy).
@@ -17693,6 +17695,13 @@ function init(){
   window.runtime.EventsOn('profile:updated',e=>{
     delete profileCache[e.username];
     refreshTileTints(e.username);
+  });
+  // After a pause in a flooding server's picture notices: everyone's
+  // picture again (Go has asked for the server's index again).
+  window.runtime.EventsOn('pfp:all',()=>{
+    for(const u of Object.keys(state.userPfps))pfpGeneration[u]=(pfpGeneration[u]||0)+1;
+    state.userPfps={};
+    document.querySelectorAll('[data-pfp-user]').forEach(el=>applyUserAvatar(el,el.dataset.pfpUser));
   });
   window.runtime.EventsOn('pfp:updated',e=>{
     pfpGeneration[e.username]=(pfpGeneration[e.username]||0)+1;

@@ -30,6 +30,8 @@ export function CaptureEncoders():Promise<Array<main.EncoderChoice>>;
 
 export function CheckForUpdates():Promise<main.UpdateStatus>;
 
+export function CheckServerBuild(arg1:string,arg2:string):Promise<main.ServerBuildCheck>;
+
 export function CheckUploadFiles(arg1:Array<string>):Promise<Array<string>>;
 
 export function ChooseDownloadFolder():Promise<main.DownloadSettings>;
@@ -85,8 +87,6 @@ export function ConvertVideoForPlayback(arg1:string,arg2:string):Promise<string>
 export function CreateAccount(arg1:string,arg2:string,arg3:string):Promise<main.AccountView>;
 
 export function CreateBot(arg1:string,arg2:string,arg3:number):Promise<main.NewBotResult>;
-
-export function CheckServerBuild(arg1:string,arg2:string):Promise<main.ServerBuildCheck>;
 
 export function CreateInvite():Promise<main.InviteInfo>;
 
@@ -487,6 +487,8 @@ export function SetVideoCodec(arg1:string):Promise<void>;
 export function SetVideoEnabled(arg1:boolean):Promise<void>;
 
 export function SetVoiceDevices(arg1:string,arg2:string):Promise<void>;
+
+export function SetVoiceMuteState(arg1:boolean,arg2:boolean):Promise<void>;
 
 export function SetVoiceSmoothing(arg1:boolean):Promise<void>;
 

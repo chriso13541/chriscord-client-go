@@ -74,6 +74,12 @@ type App struct {
 	// dl is the downloads manager (downloads.go).
 	dlOnce           sync.Once
 	dlm              *downloadManager
+	// Server "something changed" notices, bundled and flood-limited
+	// (notices.go): the server on screen's, the call's server's, and
+	// pictures/profile cards on the server on screen.
+	serverNotices    *noticeGate
+	linkNotices      *noticeGate
+	memberNotices    *noticeGate
 }
 
 func NewApp() *App {
@@ -84,7 +90,29 @@ func NewApp() *App {
 	a.lanes = newLaneClient(a)
 	a.cloud = newCloudClient(a)
 	theCloud = a.cloud
+	// After a flood's pause: one refresh to catch up on what was ignored.
+	a.serverNotices = newServerNoticeGate(func(domain string) { a.emitServerUpdated(domain, nil) })
+	a.linkNotices = newServerNoticeGate(func(domain string) { a.emitServerUpdated(domain, []string{"icon"}) })
+	a.memberNotices = newMemberNoticeGate(func(domain string) {
+		pfpIndexStaleFor(domain)
+		runtime.EventsEmit(a.ctx, "pfp:all", nil)
+	})
 	return a
+}
+
+// serverUpdatedEvent is a server's look changing ("server:updated"): which
+// server, and what changed ("settings", "icon", "banner", "theme"; empty:
+// anything — re-read it all).
+type serverUpdatedEvent struct {
+	Domain  string   `json:"domain"`
+	Changed []string `json:"changed"`
+}
+
+func (a *App) emitServerUpdated(domain string, changed []string) {
+	if changed == nil {
+		changed = []string{}
+	}
+	runtime.EventsEmit(a.ctx, "server:updated", serverUpdatedEvent{Domain: domain, Changed: changed})
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -1284,6 +1312,7 @@ type serverMsg struct {
 	Deafened      bool                `json:"deafened"`
 	Statuses      []VoiceStatusEntry  `json:"statuses"`
 	PfpUpdatedAt  int64               `json:"updated_at"`
+	Changed       []string            `json:"changed"` // server_updated: what changed (older servers: absent)
 	Pinned        bool                `json:"pinned"`
 	Emoji         string              `json:"emoji"`
 	On            bool                `json:"on"`
@@ -1593,7 +1622,8 @@ func (a *App) handleMessage(raw []byte) {
 		case "action_denied":
 			runtime.EventsEmit(a.ctx, "server:denied", msg.DeniedMsg)
 		case "server_updated":
-			runtime.EventsEmit(a.ctx, "server:updated")
+			domain := a.currentDomain()
+			a.serverNotices.note(domain, "server", msg.Changed, func(changed []string) { a.emitServerUpdated(domain, changed) })
 		case "kicked":
 			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason})
 		case "typing":
@@ -1638,13 +1668,19 @@ func (a *App) handleMessage(raw []byte) {
 		case "pfp_request":
 			a.handlePfpRequest()
 		case "pfp_updated":
-			pfpIndexSaw(a.currentDomain(), msg.Username, msg.PfpUpdatedAt, false) // before the page asks again
-			runtime.EventsEmit(a.ctx, "pfp:updated", pfpUpdatedEvent{Username: msg.Username})
+			domain, user, at := a.currentDomain(), msg.Username, msg.PfpUpdatedAt
+			a.memberNotices.note(domain, "pfp:"+user, nil, func([]string) {
+				pfpIndexSaw(domain, user, at, false) // before the page asks again
+				runtime.EventsEmit(a.ctx, "pfp:updated", pfpUpdatedEvent{Username: user})
+			})
 		case "profile_request":
 			a.handleProfileRequest()
 		case "profile_updated":
-			pfpIndexSaw(a.currentDomain(), msg.Username, msg.PfpUpdatedAt, true)
-			runtime.EventsEmit(a.ctx, "profile:updated", pfpUpdatedEvent{Username: msg.Username})
+			domain, user, at := a.currentDomain(), msg.Username, msg.PfpUpdatedAt
+			a.memberNotices.note(domain, "profile:"+user, nil, func([]string) {
+				pfpIndexSaw(domain, user, at, true)
+				runtime.EventsEmit(a.ctx, "profile:updated", pfpUpdatedEvent{Username: user})
+			})
 		}
 	}
 }

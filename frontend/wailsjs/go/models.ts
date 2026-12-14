@@ -1461,6 +1461,48 @@ export namespace main {
 		}
 	}
 	
+	export class ServerBuild {
+	    name: string;
+	    version: string;
+	    commit: string;
+	    commit_date: string;
+	    modified: boolean;
+	    repository: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerBuild(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.version = source["version"];
+	        this.commit = source["commit"];
+	        this.commit_date = source["commit_date"];
+	        this.modified = source["modified"];
+	        this.repository = source["repository"];
+	    }
+	}
+	export class ServerBuildCheck {
+	    status: string;
+	    behind: number;
+	    days_behind: number;
+	    latest_commit: string;
+	    latest_date: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerBuildCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.behind = source["behind"];
+	        this.days_behind = source["days_behind"];
+	        this.latest_commit = source["latest_commit"];
+	        this.latest_date = source["latest_date"];
+	    }
+	}
 	export class ServerTheme {
 	    base: string;
 	    accent: string;
@@ -1492,6 +1534,7 @@ export namespace main {
 	    max_upload_mb?: number;
 	    pq_sigs: boolean;
 	    require_join_v2: boolean;
+	    build?: ServerBuild;
 	
 	    static createFrom(source: any = {}) {
 	        return new ServerInfo(source);
@@ -1509,6 +1552,7 @@ export namespace main {
 	        this.max_upload_mb = source["max_upload_mb"];
 	        this.pq_sigs = source["pq_sigs"];
 	        this.require_join_v2 = source["require_join_v2"];
+	        this.build = this.convertValues(source["build"], ServerBuild);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
