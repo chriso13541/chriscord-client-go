@@ -844,13 +844,20 @@ func (a *App) rosterHead() string {
 // change it was sent after); still unknown after that, they're being shown
 // a different list — warn. Messages from before this list started carry
 // an earlier list's heads (one that was started over), so they don't count.
-func (a *App) rosterNoteHead(user, head, createdAt string) {
-	if a == nil || a.roster == nil || head == "" || user == "" {
+//
+// scope is the server (and identity) whose keys opened the message. Only
+// that server's list can judge it: switching servers swaps the list, so a
+// message opened on one server and checked after a switch (it waits for a
+// fetch first) would be held against the other server's list, and
+// everyone in it would look like they're on a different list. Checked
+// again after the wait.
+func (a *App) rosterNoteHead(user, head, createdAt, scope string) {
+	if a == nil || a.roster == nil || head == "" || user == "" || scope == "" {
 		return
 	}
 	rc := a.roster
 	rc.mu.Lock()
-	if rc.state != rosterActive || rc.r == nil || rc.heads[head] || !sentDuring(rc.r, createdAt) || !sentUnderRules(rc.pin, createdAt) {
+	if rc.scope != scope || rc.state != rosterActive || rc.r == nil || rc.heads[head] || !sentDuring(rc.r, createdAt) || !sentUnderRules(rc.pin, createdAt) {
 		rc.mu.Unlock()
 		return
 	}
@@ -858,6 +865,10 @@ func (a *App) rosterNoteHead(user, head, createdAt string) {
 	go func() {
 		rc.waitIdle()
 		rc.mu.Lock()
+		if rc.scope != scope { // switched servers meanwhile: not this list's to judge
+			rc.mu.Unlock()
+			return
+		}
 		// A fetch that failed leaves the list where it was: the head may
 		// well be on the server, just not here yet — the next fetch decides.
 		unknown := rc.state == rosterActive && !rc.heads[head]

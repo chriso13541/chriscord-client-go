@@ -858,6 +858,7 @@ func (t *textCrypto) open(m *ChatMessage) {
 		t.msgBoard[m.ID] = m.BoardID
 		t.msgUser[m.ID] = m.Username
 	}
+	scope := t.scope // the server whose keys open it (for rosterNoteHead)
 	t.mu.Unlock()
 	var files []fileMeta
 	var imp *textImport
@@ -871,7 +872,7 @@ func (t *textCrypto) open(m *ChatMessage) {
 	// with its time — not for replies' previews, edits or presence, which
 	// can carry the head of a list that has since been started over.
 	if m.E2EE == "ok" && !w.Unsigned {
-		t.app.rosterNoteHead(m.Username, w.Head, m.CreatedAt)
+		t.app.rosterNoteHead(m.Username, w.Head, m.CreatedAt, scope)
 	}
 	// Unsigned, but sent since this server's signed member list started (so
 	// by an app that signs): someone with the channel's key wrote it as them.
