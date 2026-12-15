@@ -3201,7 +3201,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
       <div id="about-usage-wrap" class="hidden">
         <label class="settings-label">Using right now</label>
         <div class="about-usage" id="about-usage"></div>
-        <p class="settings-hint">All of Chriscord’s processes added up — the app, the WebView2 processes that draw its window, and anything else it runs — measured the way Task Manager measures them. GPU is its busiest graphics engine (drawing, video decoding…).</p>
+        <p class="settings-hint">All of Chriscord’s processes added up — the app, the processes that draw its window, and anything else it runs. Memory is what’s their own (not shared with other apps); GPU is its busiest graphics engine (drawing, video decoding…).</p>
       </div>
     </div>
 
@@ -7159,7 +7159,7 @@ async function onStartupToggle(e){
 // the new build, and Chriscord opens again.
 const about={state:'idle',version:'',error:'',checkedAt:0};
 // Settings → About: how much memory, CPU and GPU Chriscord is using
-// (usage_windows.go), every 2 seconds while About is open.
+// (usage_windows.go, usage_linux.go), every 2 seconds while About is open.
 let aboutUsageTimer=0;
 function aboutUsage(on){
   clearInterval(aboutUsageTimer);aboutUsageTimer=0;
@@ -7175,10 +7175,13 @@ function aboutUsage(on){
     if(!u?.supported){clearInterval(aboutUsageTimer);aboutUsageTimer=0;return;}
     const mb=b=>b>=1073741824?`${(b/1073741824).toFixed(2)} GB`:`${Math.round(b/1048576)} MB`;
     const pct=v=>v==null?'…':`${v<10?v.toFixed(1):Math.round(v)}%`;
+    // No GPU reading once the CPU has one: this computer's driver doesn't
+    // say (NVIDIA's own on Linux, say) — not still waiting.
+    const gpu=u.gpu==null&&u.cpu!=null?'\u2014':pct(u.gpu);
     box.innerHTML=`<div class="au-stats">
         <div class="au-stat"><div class="au-k">Memory</div><div class="au-v">${mb(u.memory)}</div></div>
         <div class="au-stat"><div class="au-k">CPU</div><div class="au-v">${pct(u.cpu)}</div></div>
-        <div class="au-stat"><div class="au-k">GPU</div><div class="au-v">${pct(u.gpu)}</div></div>
+        <div class="au-stat"><div class="au-k">GPU</div><div class="au-v"${u.gpu==null&&u.cpu!=null?' title="Your graphics driver doesn\u2019t report this"':''}>${gpu}</div></div>
       </div>
       <div class="au-parts">${(u.parts||[]).map(p=>`<div><span><b>${esc(p.name)}</b> · ${p.processes} process${p.processes===1?'':'es'}</span><span>${mb(p.memory)}</span></div>`).join('')}</div>`;
   };

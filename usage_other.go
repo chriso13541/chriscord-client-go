@@ -1,9 +1,10 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
 // usage_other.go — Settings → About's memory/CPU/GPU readout is Windows
-// only for now (usage_windows.go); elsewhere the page doesn't show it.
+// and Linux only for now (usage_windows.go, usage_linux.go); elsewhere
+// (macOS) the page doesn't show it.
 
 const usageSupported = false
 
