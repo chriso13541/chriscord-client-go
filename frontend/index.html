@@ -2033,7 +2033,7 @@ body.custom-titlebar .modal-overlay, body.custom-titlebar #lightbox, body.custom
 .attach-tile.spoiler-on .tile-thumb > :not(.tile-status):not(.tile-spoiler):not(.tile-spoiler-label) { filter:blur(14px); }
 .attach-tile.spoiler-on .tile-thumb { background-image:none !important; }
 .attach-tile .tile-spoiler { position:absolute; inset:0; background:center/cover no-repeat; filter:blur(14px); transform:scale(1.15); }
-.attach-tile .tile-spoiler-label { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:3px 8px; border-radius:999px; background:rgba(0,0,0,.65); color:#fff; font-weight:700; font-size:.65rem; letter-spacing:.08em; text-transform:uppercase; }
+.attach-tile .tile-spoiler-label { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:4px 8px; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; font-weight:600; font-size:.65rem; line-height:1; letter-spacing:.02em; text-transform:uppercase; }
 
 /* ── Spoilers in messages ─────────────────────────────────────────
    A spoiler is covered from the moment its element is made: the classes
@@ -2042,14 +2042,16 @@ body.custom-titlebar .modal-overlay, body.custom-titlebar #lightbox, body.custom
    for the rest of this view of the message. */
 .spoiler { position:relative; }
 .spoiler-hidden { overflow:hidden; cursor:pointer !important; isolation:isolate; }
-.spoiler-hidden > :not(.spoiler-label) { filter:blur(44px) brightness(.85) !important; pointer-events:none !important; user-select:none; }
+.spoiler-hidden > :not(.spoiler-label) { filter:blur(44px) !important; pointer-events:none !important; user-select:none; }
 .spoiler-hidden > img, .spoiler-hidden > video { transform:scale(1.15); }
 .spoiler-label { display:none; }
-.spoiler-hidden > .spoiler-label { display:block; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:6px 12px; border-radius:999px; background:rgba(0,0,0,.6); color:#fff; font-weight:700; font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; pointer-events:none; transition:background .15s; z-index:1; }
-.spoiler-hidden:hover > .spoiler-label { background:rgba(0,0,0,.85); }
+/* line-height:1 of its own: image wrappers have line-height:0 (no gap
+   under the image), which squashed the label to just its padding. */
+.spoiler-hidden > .spoiler-label { display:block; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:8px 13px; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; font-weight:600; font-size:.875rem; line-height:1; letter-spacing:.02em; text-transform:uppercase; white-space:nowrap; pointer-events:none; transition:background .15s; z-index:1; }
+.spoiler-hidden:hover > .spoiler-label { background:rgba(0,0,0,.8); }
 /* A file chip or audio player is short: a smaller label, a lighter blur. */
 .msg-file-chip.spoiler-hidden > :not(.spoiler-label), .mp-audio.spoiler-hidden > :not(.spoiler-label) { filter:blur(8px) !important; }
-.msg-file-chip.spoiler-hidden > .spoiler-label, .mp-audio.spoiler-hidden > .spoiler-label { padding:3px 10px; font-size:.65rem; }
+.msg-file-chip.spoiler-hidden > .spoiler-label, .mp-audio.spoiler-hidden > .spoiler-label { padding:5px 10px; font-size:.72rem; }
 /* Images in the grid: the wrapper takes the image's place and size. */
 .img-grid .grid-spoiler { border-radius:8px; line-height:0; }
 .img-grid-1 .grid-spoiler { max-width:min(520px,100%); }
