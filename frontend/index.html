@@ -269,7 +269,6 @@ body.resizing-panels, body.resizing-panels * { cursor:col-resize !important; use
 #server-info-pop .sip-ver-sub { color:var(--text-muted); font-size:.78rem; margin-top:2px; }
 #server-info-pop .sip-ver-sub a, #server-info-pop .sip-ver-meta a { color:var(--accent); cursor:pointer; }
 #server-info-pop .sip-ver-meta { font-size:.76rem; color:var(--text-muted); margin:6px 0 0 26px; }
-#server-info-pop .sip-ver-note { font-size:.7rem; color:var(--text-muted); opacity:.8; margin:3px 0 0 26px; }
 /* Server Settings */
 .ss-modal { width:760px; max-width:95vw; height:min(620px,88vh); padding:0; display:flex; overflow:hidden; }
 .ss-nav { width:190px; flex-shrink:0; background:var(--bg-mid); padding:20px 10px; display:flex; flex-direction:column; gap:2px; }
@@ -5811,7 +5810,7 @@ function renderServerInfo(){
     <div class="sip-label" style="margin-top:12px">Server version</div><div id="sip-version">${serverVersionHTML()}</div>
     ${canManageServer()?`<div class="sip-label" style="margin-top:12px">Settings</div><button class="btn btn-ghost sip-bots-btn" id="sip-settings" type="button">${icon('settings')}Server Settings</button>`:''}
     ${can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
-    <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button><div class="sip-hint">Anyone with the link can join for ${INVITE_MINUTES} minutes. It doesn\u2019t contain the server\u2019s join key.</div>`}</div>`:''}
+    <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button>`}</div>`:''}
     <div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
     ${botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}</div>`;
   wireInvite(pop);
@@ -5884,7 +5883,7 @@ function serverVersionHTML(){
     else if(r.status==='behind')status=row('update',b.modified?'warn':'ok',`Official · ${plural(r.behind,'update')} behind`,`The latest is ${agoDays(r.days_behind)} newer.${mod}`);
     else status=row('warning','warn','Out of date',`Official, but ${plural(r.behind,'update')} and ${agoDays(r.days_behind)} behind the latest. Ask the owner to update it.${mod}`);
   }
-  return status+line+`<div class="sip-ver-note">What the server reports about itself, checked against the official history this app came with.</div>`;
+  return status+line;
 }
 async function checkServerVersion(force){
   const b=state.serverBuild,domain=state.domain;
