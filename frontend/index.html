@@ -10067,7 +10067,7 @@ function buildSearchResultRow(msg){
   const imgWrap=row.querySelector('.sr-images');
   images.slice(0,4).forEach(a=>{
     const img=document.createElement('img');img.className='sr-img loading';img.alt=a.name||'image';
-    if(a.spoiler){imgWrap.appendChild(spoilerCover(img,'grid-spoiler'));}
+    if(a.spoiler){imgWrap.appendChild(spoilerCover(img,'grid-spoiler',a));}
     img.addEventListener('load',()=>img.classList.remove('loading'),{once:true});
     getImageBlobURL(a.url).then(url=>{img.src=url;limitAnimation(img,url);}).catch(err=>console.error('image load failed:',err));
     img.addEventListener('click',e=>{e.stopPropagation();getImageBlobURL(a.url).then(url=>openLightbox(url,a,msg)).catch(()=>{});});
@@ -10154,7 +10154,7 @@ function buildMsgEl(msg,grouped){
       // loaded picture will be. Older pictures get the placeholder box.
       if(a.width>0&&a.height>0)reservePictureSpace(img,a.width,a.height,one);
       // A spoiler's cover goes on before the image gets its src (below).
-      if(a.spoiler)grid.appendChild(spoilerCover(img,'grid-spoiler'));else grid.appendChild(img);
+      if(a.spoiler)grid.appendChild(spoilerCover(img,'grid-spoiler',a));else grid.appendChild(img);
       img.addEventListener('load',()=>sizeLoadedImage(img),{once:true});
       getImageBlobURL(a.url).then(url=>{img.src=url;limitAnimation(img,url);}).catch(err=>console.error('image load failed:',err));
       img.addEventListener('click',()=>getImageBlobURL(a.url).then(url=>openLightbox(url,a,msg)).catch(()=>{}));
@@ -10174,7 +10174,7 @@ function buildMsgEl(msg,grouped){
     }else{
       const chip=document.createElement('div');chip.className='msg-file-chip';chip._att=a;
       chip.innerHTML=`${icon(fileTypeIcon(a.name,a.mime),'file-ic')}<span class="fname">${esc(a.name||'File')}</span>${icon('download','dl-ic')}`;
-      if(a.spoiler)coverSpoiler(chip);
+      if(a.spoiler)coverSpoiler(chip,a);
       chip.addEventListener('click',()=>downloadAttachment(a));
       addAtt(chip);
     }
@@ -10839,7 +10839,7 @@ function buildMediaPlayer(a,kind){
   }else attachMediaSource(media,a.url,()=>playConverted(media,wrap,a,kind));
   if(kind==='video'&&!IS_LINUX)watchPartialPlayback(wrap,media,a);
   paintPlay();paintVol();
-  if(a.spoiler)coverSpoiler(wrap); // before it's on screen (the caller adds it)
+  if(a.spoiler)coverSpoiler(wrap,a); // before it's on screen (the caller adds it)
   return wrap;
 }
 // Linux, the web view's way (when the app can't play it: an older,
@@ -11179,7 +11179,26 @@ function sizeLoadedImage(img){
 // image or start a download). Called while the element is being built,
 // before it's in the page or has any image/video data, so a spoiler is
 // never shown unblurred first and then covered.
-function coverSpoiler(el){
+//
+// Uncovering one is for good, as on Discord: it's remembered (per server,
+// by the file's address — revealedSpoilers), so switching servers,
+// reloading the channel or restarting the app doesn't cover it again.
+const REVEALED_KEY='revealedSpoilers',REVEALED_MAX=5000;
+let revealedSpoilers;
+try{revealedSpoilers=JSON.parse(localStorage.getItem(REVEALED_KEY)||'[]');}catch{revealedSpoilers=[];}
+if(!Array.isArray(revealedSpoilers))revealedSpoilers=[];
+const revealedSet=new Set(revealedSpoilers);
+function spoilerKey(a){return a&&(a.url||a.name)?`${bareDomain(state.domain||'')}|${a.url||a.name}`:'';}
+function rememberRevealed(key){
+  if(!key||revealedSet.has(key))return;
+  revealedSet.add(key);revealedSpoilers.push(key);
+  // Oldest first out, past the limit.
+  while(revealedSpoilers.length>REVEALED_MAX)revealedSet.delete(revealedSpoilers.shift());
+  try{localStorage.setItem(REVEALED_KEY,JSON.stringify(revealedSpoilers));}catch{}
+}
+function coverSpoiler(el,a){
+  const key=spoilerKey(a);
+  if(key&&revealedSet.has(key))return el; // uncovered before: stays that way
   el.classList.add('spoiler','spoiler-hidden');
   const label=document.createElement('span');label.className='spoiler-label';label.textContent='Spoiler';
   el.appendChild(label);
@@ -11189,6 +11208,7 @@ function coverSpoiler(el){
     e.preventDefault();e.stopImmediatePropagation();
     el.classList.remove('spoiler-hidden');
     el.removeAttribute('role');el.removeAttribute('aria-label');el.removeAttribute('tabindex');
+    rememberRevealed(key);
   };
   el.addEventListener('click',reveal,true);
   el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')reveal(e);},true);
@@ -11196,10 +11216,10 @@ function coverSpoiler(el){
 }
 // An image needs a wrapper to carry the label: returns it, covered, with
 // the image inside.
-function spoilerCover(img,cls){
+function spoilerCover(img,cls,a){
   const w=document.createElement('div');w.className=cls;
   w.appendChild(img);
-  return coverSpoiler(w);
+  return coverSpoiler(w,a);
 }
 
 // Markup for a UI icon from the sprite at the top of <body>.
