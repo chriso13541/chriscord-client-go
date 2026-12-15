@@ -2043,6 +2043,10 @@ body.custom-titlebar .modal-overlay, body.custom-titlebar #lightbox, body.custom
 .spoiler-hidden { overflow:hidden; cursor:pointer !important; isolation:isolate; }
 .spoiler-hidden > :not(.spoiler-label) { filter:blur(44px) !important; pointer-events:none !important; user-select:none; }
 .spoiler-hidden > img, .spoiler-hidden > video { transform:scale(1.15); }
+/* A tiny picture (an emoji-sized one, say) still has room for its label
+   while covered: stretched, blurred, to at least this; its own size again
+   once uncovered. */
+.spoiler-hidden > img, .spoiler-hidden > video { min-width:120px; min-height:64px; object-fit:cover; }
 .spoiler-label { display:none; }
 /* line-height:1 of its own: image wrappers have line-height:0 (no gap
    under the image), which squashed the label to just its padding. */
