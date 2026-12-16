@@ -619,7 +619,7 @@ func ImportAccount(sourcePath, passphrase string) (*Account, error) {
 	if _, err := os.Stat(filepath.Join(srcDir, clientSettingsFile)); err == nil {
 		_ = copyFile(filepath.Join(srcDir, clientSettingsFile), filepath.Join(destDir, clientSettingsFile), 0600) // theme etc.
 	}
-	mergeServersIfPresent(filepath.Join(srcDir, "servers.json"))
+	mergeServersIfPresent(slug, filepath.Join(srcDir, "servers.json"))
 
 	account, err := unlockSlug(slug, passphrase)
 	if err != nil {
@@ -664,12 +664,12 @@ func bundleHasClientSettings(sourcePath, passphrase string) bool {
 	return false
 }
 
-// mergeServersIfPresent folds a bundled server-list snapshot into this
-// install's own saved servers, keyed by domain. An existing local entry
+// mergeServersIfPresent folds a bundled server-list snapshot into the
+// account slug's own saved servers, keyed by domain. An existing local entry
 // for a domain is left alone rather than overwritten — the bundle is a
 // snapshot from whenever it was exported, and shouldn't clobber a join key
 // that's since been updated locally.
-func mergeServersIfPresent(path string) {
+func mergeServersIfPresent(slug, path string) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return // no servers.json in this bundle — nothing to do
@@ -678,7 +678,7 @@ func mergeServersIfPresent(path string) {
 	if err := json.Unmarshal(raw, &bundled); err != nil {
 		return
 	}
-	current := loadServers()
+	current := loadServers(slug) // this account's own list
 	// Compare addresses without http(s):// or a trailing slash, so a
 	// server saved as "myserver" on one machine and "https://myserver" on
 	// another isn't added twice.
@@ -699,7 +699,7 @@ func mergeServersIfPresent(path string) {
 		}
 	}
 	if changed {
-		saveServers(current)
+		saveServers(slug, current)
 	}
 }
 
@@ -737,7 +737,7 @@ func buildAccountExport(slug, passphrase string) ([]byte, string, error) {
 	// a new machine doesn't mean re-adding every server by hand. This is
 	// exactly why the outer encryption above matters: a server's join key
 	// travels along with it now.
-	if servers := loadServers(); len(servers) > 0 {
+	if servers := loadServers(slug); len(servers) > 0 {
 		if data, err := json.MarshalIndent(servers, "", "  "); err == nil {
 			if w, err := zw.Create("servers.json"); err == nil {
 				w.Write(data)

@@ -117,7 +117,7 @@ func (a *App) emitServerUpdated(domain string, changed []string) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx    = ctx
-	a.servers = loadServers()
+	// (Saved servers are loaded when an account signs in: each has its own.)
 	if err := portaudio.Initialize(); err != nil {
 		runtime.LogWarningf(ctx, "portaudio init failed, voice audio won't work: %v", err)
 	}
@@ -196,6 +196,15 @@ func postJSONCtx(ctx context.Context, url string, body, out interface{}) error {
 
 // ── Exposed to frontend ───────────────────────────────────────────────────────
 
+// slugLocked: the signed-in account's slug ("" if none), for callers that
+// already hold a.mu (unlockedSlug takes it).
+func (a *App) slugLocked() string {
+	if a.account == nil {
+		return ""
+	}
+	return a.account.Slug
+}
+
 func (a *App) GetServers() []SavedServer {
 	if a.servers == nil { return []SavedServer{} }
 	return a.servers
@@ -214,7 +223,7 @@ func (a *App) ListAccounts() []AccountSummary { return ListAccounts() }
 func (a *App) CreateAccount(username, passphrase, pfpPath string) (*AccountView, error) {
 	acct, err := CreateAccount(username, passphrase, pfpPath)
 	if err != nil { return nil, err }
-	a.mu.Lock(); a.account = acct; a.mu.Unlock()
+	a.mu.Lock(); a.account = acct; a.servers = loadServers(acct.Slug); a.mu.Unlock()
 	return acct.View(), nil
 }
 
@@ -223,11 +232,9 @@ func (a *App) ImportAccount(sourcePath, passphrase string) (*AccountView, error)
 	if err != nil { return nil, err }
 	a.mu.Lock()
 	a.account = acct
-	// The import merged the bundle's servers into servers.json on disk.
-	// Reload them — the in-memory list was read at startup, and the next
-	// Connect() saves that list back, which used to write the imported
-	// servers straight back out of the file.
-	a.servers = loadServers()
+	// This account's own saved servers, the bundle's merged in by the
+	// import (and only this account's: see storage.go).
+	a.servers = loadServers(acct.Slug)
 	a.mu.Unlock()
 	a.cloud.afterUnlock()
 	view := acct.View()
@@ -244,7 +251,7 @@ func (a *App) ImportAccount(sourcePath, passphrase string) (*AccountView, error)
 func (a *App) UnlockAccount(passphrase string) (*AccountView, error) {
 	acct, err := UnlockActiveAccount(passphrase)
 	if err != nil { return nil, err }
-	a.mu.Lock(); a.account = acct; a.mu.Unlock()
+	a.mu.Lock(); a.account = acct; a.servers = loadServers(acct.Slug); a.mu.Unlock()
 	a.cloud.afterUnlock()
 	return acct.View(), nil
 }
@@ -295,6 +302,7 @@ func (a *App) AutoLogin() *AccountView {
 	}
 	a.mu.Lock()
 	a.account = acct
+	a.servers = loadServers(acct.Slug)
 	a.mu.Unlock()
 	a.cloud.afterUnlock()
 	log.Printf("account: signed in automatically as %s", acct.Slug)
@@ -368,6 +376,7 @@ func (a *App) LogOut() {
 		}
 	}
 	a.account = nil
+	a.servers = nil // the next account brings its own list
 	a.pendingExport, a.pendingExportAs = nil, ""
 	a.mu.Unlock()
 	log.Printf("account: signed out")
@@ -1143,7 +1152,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	if !strings.EqualFold(base, normaliseHTTP(domain)) {
 		log.Printf("tls: %s now takes encrypted connections — using %s", domain, base)
 		a.mu.Lock()
-		a.servers = renameSavedServer(a.servers, domain, base)
+		a.servers = renameSavedServer(a.slugLocked(), a.servers, domain, base)
 		a.mu.Unlock()
 		domain = base
 	}
@@ -1233,7 +1242,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	a.servers = upsertServer(a.servers, SavedServer{
 		Domain: domain, ServerKey: serverKey, DisplayName: displayName, LastUsername: joinResp.Username, CustomName: customName,
 	})
-	saveServers(a.servers)
+	saveServers(a.slugLocked(), a.servers)
 	a.mu.Unlock()
 
 	notePQServer(domain, says) // whether ML-DSA signatures are required here (pqsign.go)
@@ -2338,7 +2347,7 @@ func (a *App) UpdateServer(oldDomain, newDomain, serverKey, customName string) (
 	s := a.servers[idx]
 	s.Domain, s.ServerKey, s.CustomName = newDomain, strings.TrimSpace(serverKey), strings.TrimSpace(customName)
 	a.servers[idx] = s
-	saveServers(a.servers)
+	saveServers(a.unlockedSlug(), a.servers)
 	return a.servers, nil
 }
 
@@ -2363,12 +2372,12 @@ func (a *App) ReorderServers(domains []string) []SavedServer {
 		}
 	}
 	a.servers = out
-	saveServers(a.servers)
+	saveServers(a.unlockedSlug(), a.servers)
 	return a.servers
 }
 
 func (a *App) RemoveServer(domain string) []SavedServer {
 	a.servers = removeServer(a.servers, domain)
-	saveServers(a.servers)
+	saveServers(a.unlockedSlug(), a.servers)
 	return a.servers
 }

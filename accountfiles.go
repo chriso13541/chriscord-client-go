@@ -74,7 +74,7 @@ func accountEntries(slug string) ([]accountEntry, error) {
 		}
 	}
 	// The saved-server list goes in the zip too (servers.json).
-	if servers := loadServers(); len(servers) > 0 {
+	if servers := loadServers(slug); len(servers) > 0 {
 		if data, err := json.MarshalIndent(servers, "", "  "); err == nil {
 			out = append(out, textEntry("servers.json", data, data, "Your saved servers, with their join keys."))
 		}

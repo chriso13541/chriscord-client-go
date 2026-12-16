@@ -767,10 +767,6 @@ html.ring-grow .vs-tile.speaking { outline-width:calc(2px + var(--lvl,.3) * 2px)
 #video-stage.collapsed .vs-resize { display:none; }
 #video-stage .vs-head { display:flex; align-items:center; gap:6px; font-size:.78rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.03em; }
 #video-stage .vs-head .ic { width:16px; height:16px; }
-#video-stage .vs-callmode { margin-left:auto; background:none; border:none; color:var(--text-muted); cursor:pointer; padding:2px; border-radius:4px; display:inline-flex; }
-#video-stage .vs-callmode:hover { color:var(--text-strong); background:var(--bg-light); }
-#video-stage .vs-callmode .ic { width:18px; height:18px; }
-#video-stage .vs-callmode + .vs-collapse { margin-left:2px; }
 #video-stage .vs-collapse { margin-left:auto; background:none; border:none; color:var(--text-muted); cursor:pointer; padding:2px; border-radius:4px; display:inline-flex; }
 #video-stage .vs-collapse:hover { color:var(--text-strong); background:var(--bg-light); }
 #video-stage .vs-collapse .ic { width:20px; height:20px; transition:transform .15s; }
@@ -824,8 +820,8 @@ body.pseudo-fs-on #titlebar { display:none; }
 .vs-tile .vs-btn.primary { background:var(--accent); }
 .vs-tile .vs-btn.primary:hover { filter:brightness(1.1); }
 .vs-tile .vs-btn.danger { background:#c9302c; }
-/* On a tile's picture, on hover: expand it (just this one, as big as the
-   area allows) and, for someone's stream, stop watching it. */
+/* On a tile's picture, on hover, one bar (.vs-tools): fullscreen and, for
+   someone's stream you're watching, its volume and Stop watching. */
 .vs-tile .vs-viewers { position:absolute; top:8px; right:8px; z-index:3; display:flex; align-items:center; gap:4px; padding:3px 8px; border:none; border-radius:4px; background:rgba(0,0,0,.6); color:#fff; font:inherit; font-size:.8rem; font-weight:700; cursor:pointer; }
 .vs-tile .vs-viewers:hover { background:rgba(0,0,0,.8); }
 .vs-tile .vs-viewers.none { color:rgba(255,255,255,.6); }
@@ -836,16 +832,19 @@ body.pseudo-fs-on #titlebar { display:none; }
 .vs-viewers-list .vvl-row { display:flex; align-items:center; gap:8px; padding:4px; border-radius:4px; min-width:0; }
 .vs-viewers-list .vvl-row .user-avatar { width:20px; height:20px; font-size:.6rem; flex-shrink:0; }
 .vs-viewers-list .vvl-row [data-dn] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.vs-tile .vs-tools { position:absolute; top:8px; left:8px; z-index:2; display:flex; gap:6px; opacity:0; transition:opacity .15s; }
+.vs-tile .vs-tools { position:absolute; top:8px; left:8px; z-index:4; display:flex; align-items:center; gap:6px; max-width:calc(100% - 16px); opacity:0; transition:opacity .15s; }
 .vs-tile:hover .vs-tools, .vs-tile .vs-tools:focus-within { opacity:1; }
 .vs-tile .vs-tools button { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 8px; border:none; border-radius:6px; background:rgba(0,0,0,.65); color:#fff; font:inherit; font-size:.8rem; font-weight:700; cursor:pointer; }
 .vs-tile .vs-tools button:hover { background:rgba(0,0,0,.85); }
 .vs-tile .vs-tools button.danger:hover { background:#c9302c; }
 .vs-tile .vs-tools .ic { width:18px; height:18px; }
-#video-stage .vs-unsolo { margin-left:auto; display:inline-flex; align-items:center; gap:5px; background:var(--bg-light); border:none; color:var(--text-strong); cursor:pointer; padding:3px 9px; border-radius:5px; font:inherit; font-size:.75rem; font-weight:700; text-transform:none; letter-spacing:0; }
-#video-stage .vs-unsolo:hover { background:var(--accent); color:#fff; }
-#video-stage .vs-unsolo .ic { width:15px; height:15px; }
-#video-stage .vs-unsolo:not(.hidden) + .vs-callmode { margin-left:6px; }
+.vs-tile .vs-tools .vs-vol { display:flex; align-items:center; gap:6px; height:32px; padding:0 8px; border-radius:6px; background:rgba(0,0,0,.65); }
+.vs-tile .vs-tools .vs-vol button { height:auto; padding:0; background:none; }
+.vs-tile .vs-tools .vs-vol button:hover { background:none; }
+.vs-tile .vs-tools .vs-vol input { width:90px; accent-color:var(--accent); }
+/* Small tiles (the row under a focused one): icons only. */
+.vs-tile { container-type:inline-size; }
+@container (max-width: 380px) { .vs-tile .vs-tools .vs-lbl, .vs-tile .vs-tools .vs-vol input { display:none; } }
 .vs-tile .vs-scrself.has-preview { inset:auto 8px 8px auto; background:none; padding:0; z-index:2; }
 .vs-tile .vs-scrself.has-preview > :not(.vs-btns) { display:none; }
 /* Over your own preview the picture can be anything (a white page): the
@@ -874,11 +873,6 @@ body.pseudo-fs-on #titlebar { display:none; }
 .sp-sound { display:flex; align-items:center; gap:8px; margin-top:12px; font-size:.85rem; color:var(--text); cursor:pointer; user-select:none; }
 .sp-sound input { width:16px; height:16px; accent-color:var(--accent); }
 .sp-sound small { color:var(--text-muted); font-size:.75rem; }
-.vs-tile .vs-vol { position:absolute; right:6px; bottom:6px; z-index:2; display:flex; align-items:center; gap:6px; padding:4px 8px; border-radius:6px; background:rgba(0,0,0,.6); opacity:0; transition:opacity .15s; }
-.vs-tile:hover .vs-vol, .vs-tile .vs-vol:focus-within { opacity:1; }
-.vs-tile .vs-vol button { background:none; border:none; color:#fff; cursor:pointer; padding:0; display:inline-flex; }
-.vs-tile .vs-vol button .ic { width:18px; height:18px; }
-.vs-tile .vs-vol input { width:90px; accent-color:var(--accent); }
 /* Settings → Video */
 .settings-sub { margin:28px 0 0; padding-top:18px; border-top:1px solid var(--border); font-size:1rem; color:var(--text-strong); }
 #settings-cam-select, #settings-cam-res, #settings-cam-fps, #settings-cam-enc { width:100%; padding:9px 12px; border-radius:6px; border:1px solid var(--border); background:var(--bg-mid); color:var(--text); font-size:.88rem; }
@@ -2783,7 +2777,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
       <div id="chat-main">
         <div id="drop-overlay" class="hidden"><svg class="ic" aria-hidden="true"><use href="#ic-folder_open"/></svg> Drop files to attach</div>
         <div id="video-stage" class="hidden">
-          <div class="vs-head"><svg class="ic" aria-hidden="true"><use href="#ic-videocam"/></svg><span class="vs-count"></span><span class="vs-who"></span><button class="vs-unsolo hidden" type="button" title="Show everyone in the call again"><svg class="ic" aria-hidden="true"><use href="#ic-group"/></svg>Show everyone</button><button class="vs-callmode" type="button" title="Call view — hide the chat"><svg class="ic" aria-hidden="true"><use href="#ic-grid_view"/></svg></button><button class="vs-collapse" type="button" title="Hide cameras"><svg class="ic" aria-hidden="true"><use href="#ic-expand_less"/></svg></button></div>
+          <div class="vs-head"><svg class="ic" aria-hidden="true"><use href="#ic-videocam"/></svg><span class="vs-count"></span><span class="vs-who"></span><button class="vs-collapse" type="button" title="Hide cameras"><svg class="ic" aria-hidden="true"><use href="#ic-expand_less"/></svg></button></div>
           <div class="vs-grid"></div>
           <div class="vs-resize" title="Drag to resize"></div>
         </div>
@@ -3414,11 +3408,14 @@ function fsExit(keepWindow){
   requestAnimationFrame(()=>{try{layoutVideoStage();}catch{}});
 }
 function fsToggle(el){fsElement()===el?fsExit():fsEnter(el);}
-// A stream tile's buttons change with it (Fullscreen ↔ Exit fullscreen).
+// A call tile going fullscreen or coming back: the call area is drawn
+// again — while it's fullscreen only that tile is kept (the others aren't
+// decoded: vsFullId), and its buttons change (Fullscreen ↔ Exit).
+let fsWasTile=false;
 document.addEventListener('fullscreenchange',()=>{
-  document.querySelectorAll('#video-stage .vs-tools').forEach(x=>{
-    const tile=x.closest('.vs-tile');if(tile)try{vsTools(tile,tile.dataset.user,x.dataset.unwatch==='1');}catch{}
-  });
+  const isTile=!!fsElement()?.classList?.contains('vs-tile');
+  if(isTile||fsWasTile)requestAnimationFrame(()=>{try{renderVideoStage();}catch{}});
+  fsWasTile=isTile;
 });
 let pseudoFsCheck=0;
 window.addEventListener('resize',()=>{
@@ -13140,11 +13137,11 @@ function onVideoFrame(f,self){
       key=scrKey(f.user);
     }else if(!state.voiceVideo.has(f.user))return;
   }
-  // While one tile is expanded, the hidden ones aren't decoded (they're
+  // While one tile is fullscreen, the others aren't decoded (they're
   // picked up from their next keyframe when shown again).
   // (needKey: the frames skipped meanwhile are ones the next frames build
   // on — fed those, the decoder shows a frozen or smeared picture.)
-  if(vsSolo&&key!==(vsSolo===state.username?SELF:vsSolo===scrKey(state.username)?SELF_SCR:vsSolo)){const r=vRemote.get(key);if(r)r.needKey=true;return;}
+  const vsSolo=vsFullId();if(vsSolo&&key!==(vsSolo===state.username?SELF:vsSolo===scrKey(state.username)?SELF_SCR:vsSolo)){const r=vRemote.get(key);if(r)r.needKey=true;return;}
   if(f.codec==='jpeg')jpegVideoSeen=true;
   const r=remoteVideo(key);if(!r)return;
   if(f.codec==='jpeg'){showJpegFrame(r,f);return;}
@@ -13263,8 +13260,11 @@ function wakeShowDue(){if(!showDueRaf)showDueRaf=requestAnimationFrame(showDueTi
 
 // ── The video area above the messages ──
 // Shown while you're in a call where someone (you included) has a camera
-// on. Click a tile to make it big (again to go back), double-click for
-// fullscreen; the arrow hides the area without stopping anything.
+// on. Three ways to make a picture bigger, one control each:
+//   click a tile        — focus it: big, the rest in a row below (again to go back)
+//   Call (the top bar)  — the call view: the chat out of the way
+//   double-click / ⛶    — fullscreen (Esc, double-click or ⛶ to come back)
+// The arrow hides the area without stopping anything.
 //
 // Several tiles can be focused at once (vsFocus, in the order they were
 // picked): right-click a tile → "Focus alongside others", or Ctrl/⌘+click.
@@ -13278,10 +13278,9 @@ function toggleFocus(id){vsFocus=isFocused(id)?vsFocus.filter(x=>x!==id):[...vsF
 // their screen, the tiles that aren't screens (cameras, and everyone's
 // picture in the call view) are left out. Kept between calls.
 let vsStreamsOnly=localStorage.getItem('vsStreamsOnly')==='1';
-// Expanded: one tile (usually a stream — movie night) shown alone, as big as
-// the area allows, the rest hidden (and not decoded) until it's undone.
-// Separate from vsFocus, which only makes a tile bigger than the others.
-let vsSolo=null;
+// The tile that's fullscreen, if one is: shown alone, the rest hidden (and
+// not decoded) until it comes back — movie night costs one decoder.
+function vsFullId(){const f=fsElement();return f&&f.classList.contains('vs-tile')&&f.closest('#video-stage')?f.dataset.user:null;}
 function renderVideoStage(){
   const me=callMe(); // you in the call (calllink: maybe another server's name)
   const stage=document.getElementById('video-stage'),grid=stage.querySelector('.vs-grid');
@@ -13295,11 +13294,13 @@ function renderVideoStage(){
     ...members.filter(u=>u===me?scr.on:state.voiceScreens.has(u)).map(u=>({id:scrKey(u),user:u,screen:true,kind:'screen'})),
     ...members.filter(u=>callMode||camOn(u)).map(u=>({id:u,user:u,screen:false,kind:camOn(u)?'cam':'avatar'})),
   ];
-  // An expanded tile that's gone (stream ended, camera off) un-expands.
+  // A fullscreen tile that's gone (stream ended or stopped watching,
+  // camera off): out of fullscreen.
+  const vsSolo=vsFullId();
   const soloEntry=vsSolo&&everyone.find(e=>e.id===vsSolo&&e.kind!=='avatar'&&(!isScrKey(e.id)||e.user===me||screenWatch.has(e.user)));
-  if(vsSolo&&!soloEntry)vsSolo=null;
+  if(vsSolo&&!soloEntry)fsExit();
   const streams=everyone.filter(e=>e.screen);
-  const entries=vsSolo?[soloEntry]:vsStreamsOnly&&streams.length?streams:everyone;
+  const entries=soloEntry?[soloEntry]:vsStreamsOnly&&streams.length?streams:everyone;
   const users=entries.map(e=>e.id);
   const pictures=entries.filter(e=>e.kind!=='avatar').map(e=>e.id);
   // Decoders for pictures no longer showing to us.
@@ -13311,11 +13312,10 @@ function renderVideoStage(){
   updateCallModeUI();
   stage.classList.toggle('hidden',!users.length);
   if(!users.length){grid.innerHTML='';vsFocus=[];return;}
-  vsFocus=vsFocus.filter(id=>users.includes(id)); // gone, or hidden: not focused
+  if(!soloEntry)vsFocus=vsFocus.filter(id=>users.includes(id)); // gone, or hidden: not focused (kept while one's fullscreen)
   // (A focused tile that's only hidden by "only streams" loses its focus
   // too; it's a picture you chose not to see.)
-  stage.querySelector('.vs-count').textContent=vsSolo?'Expanded \u2014':entries!==everyone&&!vsSolo?'Streams only \u2014':callMode?'Call \u2014':entries.some(e=>e.screen)?'Video \u2014':'Cameras \u2014';
-  stage.querySelector('.vs-unsolo').classList.toggle('hidden',!vsSolo);
+  stage.querySelector('.vs-count').textContent=entries!==everyone&&!soloEntry?'Streams only \u2014':callMode?'Call \u2014':entries.some(e=>e.screen)?'Video \u2014':'Cameras \u2014';
   stage.querySelector('.vs-who').textContent=[...new Set(entries.map(e=>e.user))].map(u=>u===me?`${u} (you)`:u).join(', ');
   const keep=new Set(users);
   grid.querySelectorAll('.vs-tile').forEach(t=>{if(!keep.has(t.dataset.user))t.remove();});
@@ -13415,17 +13415,22 @@ function applyTileTint(tile,u){
 function refreshTileTints(u){
   document.querySelectorAll(`#video-stage .vs-tile.avatar[data-user="${CSS.escape(u)}"]`).forEach(t=>applyTileTint(t,u));
 }
-// A tile's hover buttons: expand (just this tile) or back, and for someone
-// else's stream, stop watching it.
+// A tile's hover bar: fullscreen (or back), and for someone else's stream
+// you're watching, its volume and Stop watching — all a stream's controls
+// in one place.
 function vsTools(tile,id,unwatch){
-  const solo=vsSolo===id,full=fsElement()===tile,sig=`${solo}|${unwatch}|${full}`;
+  const full=fsElement()===tile,sig=`${unwatch}|${full}`;
   let t=tile.querySelector('.vs-tools');
   if(t&&t.dataset.sig===sig)return;
   if(!t){t=document.createElement('div');t.className='vs-tools';t.dataset.act='noop';tile.appendChild(t);}
   t.dataset.sig=sig;t.dataset.unwatch=unwatch?'1':'';
-  t.innerHTML=(full?'':`<button type="button" data-act="expand" title="${solo?'Show everyone again':'Expand — show just this, as big as it goes'}">${icon(solo?'fullscreen_exit':'open_in_full')}</button>`)+
-    `<button type="button" data-act="fullscreen" title="${full?'Exit fullscreen (Esc)':'Fullscreen'}">${icon(full?'fullscreen_exit':'fullscreen')}</button>`+
-    (unwatch?`<button type="button" class="danger" data-act="unwatch" title="Stop receiving this stream">${icon('stop_screen_share')}Stop watching</button>`:'');
+  const u=isScrKey(id)?id.slice(1):id,{vol,muted}=unwatch?streamAudio(u):{};
+  t.innerHTML=`<button type="button" data-act="fullscreen" title="${full?'Exit fullscreen (Esc)':'Fullscreen (or double-click)'}">${icon(full?'fullscreen_exit':'fullscreen')}</button>`+
+    (unwatch?`<div class="vs-vol" data-act="noop"><button type="button" data-act="stream-mute" title="${muted?'Unmute stream':'Mute stream'}">${icon(muted?'volume_off':'volume_up')}</button><input type="range" min="0" max="200" step="5" value="${Math.round(vol*100)}" title="Stream volume"></div>`+
+      `<button type="button" class="danger" data-act="unwatch" title="Stop watching this stream">${icon('stop_screen_share')}<span class="vs-lbl">Stop watching</span></button>`:'');
+  t.querySelector('.vs-vol input')?.addEventListener('input',e=>{
+    localStorage.setItem('streamVol:'+u,String(+e.target.value/100));applyStreamAudio(u);
+  });
 }
 // Their profile picture (or coloured initial) in their name chip — the
 // same avatar as in the call list.
@@ -13489,8 +13494,8 @@ function layoutVideoStage(){
 // streams above it, as usual) and a view of just the call: a tile for
 // everyone in it — their camera if it's on, their picture if not — with
 // the messages, message box and member list out of the way. Offered while
-// you're in a call (the button in the top bar, or the full-screen button
-// on the cameras); leaving the call goes back to the chat.
+// you're in a call (the Call button in the top bar — the one way in and
+// out); leaving the call goes back to the chat.
 let callMode=false;
 function setCallMode(on,quiet){
   on=!!on&&inMyCall();
@@ -13521,11 +13526,6 @@ function updateCallModeUI(){
   const t=document.getElementById('call-mode-title');
   const name=inCall?voiceBoardName(state.voiceHere):'';
   if(t.dataset.name!==name){t.dataset.name=name;t.innerHTML=`${icon('volume_up')}<span>${esc(name)}</span>`;}
-  const fs=document.querySelector('#video-stage .vs-callmode');
-  if(fs){
-    fs.title=callMode?'Back to the chat':'Call view — hide the chat';
-    fs.innerHTML=icon(callMode?'chat_bubble':'grid_view');
-  }
 }
 function initVideo(){
   const stage=document.getElementById('video-stage'),grid=stage.querySelector('.vs-grid');
@@ -13533,6 +13533,7 @@ function initVideo(){
     const t=e.target.closest('.vs-tile');if(!t)return;
     const b=e.target.closest('[data-act]');
     if(b){screenTileAction(b.dataset.act,t);return;}
+    if(fsElement()===t)return; // fullscreen: clicking the picture changes nothing behind it
     if(e.ctrlKey||e.metaKey)toggleFocus(t.dataset.user);else focusOnly(t.dataset.user);
     renderVideoStage();
   });
@@ -13559,6 +13560,7 @@ function initVideo(){
   });
   grid.addEventListener('dblclick',e=>{
     const t=e.target.closest('.vs-tile');if(!t||e.target.closest('[data-act]'))return;
+    if(t.classList.contains('avatar')||t.classList.contains('idle'))return; // no picture to make bigger
     fsToggle(t);
   });
   new ResizeObserver(()=>layoutVideoStage()).observe(grid);
@@ -13580,8 +13582,6 @@ function initVideo(){
     };
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);
   });
-  stage.querySelector('.vs-callmode').addEventListener('click',()=>setCallMode(!callMode));
-  stage.querySelector('.vs-unsolo').addEventListener('click',()=>{vsSolo=null;renderVideoStage();requestAnimationFrame(layoutVideoStage);});
   document.getElementById('call-mode-btn').addEventListener('click',()=>setCallMode(!callMode));
   stage.querySelector('.vs-collapse').addEventListener('click',()=>{
     stage.classList.toggle('collapsed');
@@ -13833,6 +13833,9 @@ function applyStreamAudio(u){
 }
 function watchScreen(user,on,{keepFocus=false}={}){
   screenRewatch.delete(user); // chosen now: no automatic rewatch pending
+  // Stopping watching a stream that's fullscreen: back out of fullscreen
+  // straight away (the tile stays, as its Watch card, so nothing else would).
+  if(!on&&fsElement()?.dataset?.user===scrKey(user))fsExit();
   if(on)applyStreamAudio(user);
   if(on)screenWatch.add(user);else{screenWatch.delete(user);dropRemoteVideo(scrKey(user));}
   window.go.main.App.WatchScreen(user,on).catch(err=>toast('Couldn’t '+(on?'watch':'stop watching')+': '+err,true));
@@ -13922,16 +13925,11 @@ function renderScreenTile(tile,u){
     if(!r){if(!tile.querySelector('.vs-unsup'))tile.insertAdjacentHTML('afterbegin','<div class="vs-unsup">Video can’t be shown in this version of the app’s web view</div>');}
     else if(r.el.parentElement!==tile){tile.prepend(r.el);if(r.live)tile.classList.add('live');if(r.el.tagName==='VIDEO')r.el.play().catch(()=>{});}
     if(r&&r.unsupported&&!tile.querySelector('.vs-unsup')){r.unsupported=false;showDecodeUnsupported(scrKey(u),r.codec||'h264');}
-    if(!tile.querySelector('.vs-vol')){
-      const {vol,muted}=streamAudio(u);
-      tile.insertAdjacentHTML('beforeend',`<div class="vs-vol" data-act="noop"><button type="button" data-act="stream-mute" title="${muted?'Unmute stream':'Mute stream'}">${icon(muted?'volume_off':'volume_up')}</button><input type="range" min="0" max="200" step="5" value="${Math.round(vol*100)}" title="Stream volume"></div>`);
-      tile.querySelector('.vs-vol input').addEventListener('input',e=>{
-        localStorage.setItem('streamVol:'+u,String(+e.target.value/100));applyStreamAudio(u);
-      });
-    }
   }else{
+    // Not watching (any more): never left fullscreen on the "Watch" card.
+    if(fsElement()===tile)fsExit();
     tile.classList.add('idle');tile.classList.remove('live');
-    tile.querySelectorAll('video,canvas,.vs-tools,.vs-unsup,.vs-vol').forEach(el=>el.remove());
+    tile.querySelectorAll('video,canvas,.vs-tools,.vs-unsup').forEach(el=>el.remove());
     if(!tile.querySelector('.vs-watch'))tile.insertAdjacentHTML('afterbegin',`<div class="vs-watch">${icon('screen_share')}<span>${dnHTML(u)} is sharing their screen</span><div class="vs-btns"><button class="vs-btn primary" data-act="watch" type="button">Watch Stream</button></div></div>`);
   }
 }
@@ -13939,11 +13937,7 @@ function screenTileAction(act,tile){
   const id=tile.dataset.user,u=isScrKey(id)?id.slice(1):id;
   switch(act){
     case 'watch':watchScreen(u,true);break;
-    case 'unwatch':if(vsSolo===id)vsSolo=null;watchScreen(u,false);break;
-    case 'expand':
-      vsSolo=vsSolo===id?null:id;
-      if(vsSolo)vsFocus=[];
-      renderVideoStage();requestAnimationFrame(layoutVideoStage);break;
+    case 'unwatch':watchScreen(u,false);break;
     case 'noop':break;
     case 'fullscreen':fsToggle(tile);break;
     case 'stream-mute':{

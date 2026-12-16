@@ -927,8 +927,12 @@ func (c *cloudClient) applyLocal(slug string, res mergeResult) {
 		}
 	}
 	if res.servers {
-		c.app.servers = append([]SavedServer{}, m.Doc.Servers...)
-		saveServers(c.app.servers)
+		// Into this account's own list — and the one in use only if it's
+		// still this account that's signed in.
+		saveServers(slug, m.Doc.Servers)
+		if a := c.app.account; a != nil && a.Slug == slug {
+			c.app.servers = append([]SavedServer{}, m.Doc.Servers...)
+		}
 	}
 	c.app.mu.Unlock()
 	// Tell the server you're on, if any, so it fetches the new ones.
@@ -1159,7 +1163,7 @@ func (c *cloudClient) adopt(server string, sess *cloudSession, priv ed25519.Priv
 	acct := accountFromKeys(slug, pub, priv)
 	c.app.mu.Lock()
 	c.app.account = acct
-	c.app.servers = loadServers()
+	c.app.servers = loadServers(slug)
 	c.app.mu.Unlock()
 	// The password (or recovery) session only fetched the vault; syncing
 	// signs in again with the account key, the only kind of session that
