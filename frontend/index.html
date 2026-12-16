@@ -1109,6 +1109,7 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .msg-group.msg-system { align-items:center; padding-top:6px; padding-bottom:6px; }
 .msg-system .sys-icon { width:36px; flex-shrink:0; display:flex; justify-content:center; color:var(--green); }
 .msg-system .sys-icon .ic { width:18px; height:18px; }
+.msg-system.sys-leave .sys-icon { color:var(--red-light); }
 .msg-system .sys-line { color:var(--text-muted); font-size:.92rem; }
 .msg-system .sys-name { font-weight:600; color:var(--text-strong); cursor:pointer; }
 .msg-system .sys-name:hover { text-decoration:underline; }
@@ -10205,14 +10206,18 @@ function importedTagHTML(msg){
   return `<span class="msg-imported-tag" title="${esc(`Imported from ${where}${who}`)}">${esc(where)}</span>`;
 }
 // "<name> joined the server." — a system line instead of a normal message.
+// "<name> joined the server." / "<name> left the server." (msg.kind).
 function buildSystemMsgEl(msg){
+  const leave=msg.kind==='leave';
   const div=document.createElement('div');
-  div.className='msg-group msg-system';div.dataset.id=msg.id;div.dataset.username=msg.username;div.dataset.ts=msg.created_at||'';
+  div.className='msg-group msg-system'+(leave?' sys-leave':'');div.dataset.id=msg.id;div.dataset.username=msg.username;div.dataset.ts=msg.created_at||'';
   const name=`<span class="msg-username sys-name" data-user="${esc(msg.username)}"${nameColor(msg.username)?` style="color:${nameColor(msg.username)}"`:''}>${dnHTML(msg.username)}</span>${botTag(msg.username)}`;
   // A few friendly variations, picked by message id so everyone sees the same one.
-  const lines=[n=>`${n} joined the server.`,n=>`Welcome, ${n}! Say hi.`,n=>`${n} just showed up.`,n=>`Everyone welcome ${n}!`,n=>`${n} hopped into the server.`];
+  const lines=leave
+    ?[n=>`${n} left the server.`,n=>`${n} has left.`,n=>`${n} headed out.`,n=>`${n} said goodbye.`,n=>`${n} left. See you around!`]
+    :[n=>`${n} joined the server.`,n=>`Welcome, ${n}! Say hi.`,n=>`${n} just showed up.`,n=>`Everyone welcome ${n}!`,n=>`${n} hopped into the server.`];
   const pick=[...msg.id].reduce((a,c)=>a+c.charCodeAt(0),0)%lines.length;
-  div.innerHTML=`<div class="sys-icon">${icon('arrow_forward')}</div>
+  div.innerHTML=`<div class="sys-icon">${icon(leave?'logout':'arrow_forward')}</div>
     <div class="msg-body"><div class="sys-line">${lines[pick](name)}<span class="msg-time" title="${esc(formatHoverTime(msg.created_at))}">${formatTime(msg.created_at)}</span></div><div class="msg-reactions"></div></div>
     <div class="msg-actions"><button class="msg-action-btn msg-react-btn" title="Add Reaction">${icon('add_reaction')}</button></div>`;
   div.querySelector('.msg-react-btn').addEventListener('click',e=>{e.stopPropagation();openReactionPicker(msg,e.currentTarget);});
@@ -10220,7 +10225,7 @@ function buildSystemMsgEl(msg){
   return div;
 }
 function buildMsgEl(msg,grouped){
-  if(msg.kind==='join'){const d=buildSystemMsgEl(msg);renderReactions(d,msg);return d;}
+  if(msg.kind==='join'||msg.kind==='leave'){const d=buildSystemMsgEl(msg);renderReactions(d,msg);return d;}
   const colour=avatarColour(msg.username),initial=msg.username[0].toUpperCase();
   const time=formatTime(msg.created_at),hoverTime=esc(formatHoverTime(msg.created_at)),isOwn=msg.username===state.username;
   const attachments=msg.attachments||[];
