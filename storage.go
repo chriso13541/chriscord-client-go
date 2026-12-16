@@ -86,27 +86,16 @@ func writeServersFile(slug string, servers []SavedServer) {
 	}
 }
 
-// claimLegacyServers gives the account slug its share of the old shared
-// list, the first time it signs in since lists became per-account. The
-// share: the servers it last joined as its own username, plus — if it's
-// the only account on this computer — everything else too (it can only
-// have been its own). Servers last joined by another account stay in the
-// old file for that account to claim; once nothing's left, the old file
-// goes. Called with serversMu held; always leaves the account a file, so
-// this happens once per account.
+// claimLegacyServers starts the account slug's own list, the first time it
+// signs in since lists became per-account: from the old shared list, the
+// servers it last joined as its own username — or, if it's the only
+// account on this computer, all of them (they can only have been its own).
+// The old file itself is never changed or deleted: anything not picked up
+// here is offered on the server list (OldServers), for you to add to
+// whichever account it belongs to. Called with serversMu held; always
+// leaves the account a file, so this happens once per account.
 func claimLegacyServers(slug string) []SavedServer {
-	legacyPath := filepath.Join(chriscordConfigDir(), legacyServersFile)
-	data, err := os.ReadFile(legacyPath)
-	if err != nil {
-		// Older still: a bare file next to the exe (the working directory).
-		if data, err = os.ReadFile(legacyServersFile); err == nil {
-			os.Remove(legacyServersFile)
-		}
-	}
-	var legacy []SavedServer
-	if err == nil {
-		json.Unmarshal(data, &legacy)
-	}
+	legacy := readLegacyServers()
 	mine := []SavedServer{}
 	if len(legacy) > 0 {
 		username := ""
@@ -114,23 +103,77 @@ func claimLegacyServers(slug string) []SavedServer {
 			username = meta.Username
 		}
 		onlyAccount := len(ListAccounts()) <= 1
-		var rest []SavedServer
 		for _, s := range legacy {
 			last := strings.TrimSpace(s.LastUsername)
 			if onlyAccount || (username != "" && strings.EqualFold(last, username)) {
 				mine = append(mine, s)
-			} else {
-				rest = append(rest, s)
 			}
-		}
-		if len(rest) == 0 {
-			os.Remove(legacyPath)
-		} else if out, err := json.MarshalIndent(rest, "", "  "); err == nil {
-			os.WriteFile(legacyPath, out, 0600)
 		}
 	}
 	writeServersFile(slug, mine)
+	forgetSyncedServerBase(slug)
 	return mine
+}
+
+// forgetSyncedServerBase: an online account's sync remembers which servers
+// it had last time, and one missing now counts as removed — everywhere.
+// The list has just moved to a new file (maybe with fewer servers in it,
+// for now), so that memory is dropped: the next sync adds the synced ones
+// back rather than deleting them.
+func forgetSyncedServerBase(slug string) {
+	st, err := readCloudState(slug)
+	if err != nil || st == nil || len(st.Base.Servers) == 0 {
+		return
+	}
+	st.Base.Servers = nil
+	writeCloudState(slug, st)
+}
+
+func legacyServersPath() string { return filepath.Join(chriscordConfigDir(), legacyServersFile) }
+
+// readLegacyServers: the old shared list (or, older still, the bare file
+// next to the exe — moved to where the shared one lived).
+func readLegacyServers() []SavedServer {
+	data, err := os.ReadFile(legacyServersPath())
+	if err != nil {
+		if data, err = os.ReadFile(legacyServersFile); err != nil {
+			return nil
+		}
+		if os.MkdirAll(chriscordConfigDir(), 0700) == nil && os.WriteFile(legacyServersPath(), data, 0600) == nil {
+			os.Remove(legacyServersFile)
+		}
+	}
+	var legacy []SavedServer
+	json.Unmarshal(data, &legacy)
+	return legacy
+}
+
+const oldServersDismissedFile = "old_servers_dismissed"
+
+// oldServersFor: the servers in the old shared list that aren't in this
+// account's list, unless you've said none of them are yours.
+func oldServersFor(slug string, have []SavedServer) []SavedServer {
+	if !validSlug(slug) {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(accountsDir(), slug, oldServersDismissedFile)); err == nil {
+		return nil
+	}
+	serversMu.Lock()
+	legacy := readLegacyServers()
+	serversMu.Unlock()
+	in := map[string]bool{}
+	for _, s := range have {
+		in[serverKey(s.Domain)] = true
+	}
+	var out []SavedServer
+	for _, s := range legacy {
+		if !in[serverKey(s.Domain)] {
+			in[serverKey(s.Domain)] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func upsertServer(servers []SavedServer, s SavedServer) []SavedServer {

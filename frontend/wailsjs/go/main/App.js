@@ -210,6 +210,10 @@ export function Disconnect() {
   return window['go']['main']['App']['Disconnect']();
 }
 
+export function DismissOldServers() {
+  return window['go']['main']['App']['DismissOldServers']();
+}
+
 export function DownloadSearchCopy() {
   return window['go']['main']['App']['DownloadSearchCopy']();
 }
@@ -514,6 +518,10 @@ export function NoiseSuppression() {
   return window['go']['main']['App']['NoiseSuppression']();
 }
 
+export function OldServers() {
+  return window['go']['main']['App']['OldServers']();
+}
+
 export function OpenAttachmentExternally(arg1, arg2) {
   return window['go']['main']['App']['OpenAttachmentExternally'](arg1, arg2);
 }
@@ -728,6 +736,10 @@ export function RestartApp() {
 
 export function RestartToUpdate() {
   return window['go']['main']['App']['RestartToUpdate']();
+}
+
+export function RestoreOldServers(arg1) {
+  return window['go']['main']['App']['RestoreOldServers'](arg1);
 }
 
 export function RetryDownload(arg1) {

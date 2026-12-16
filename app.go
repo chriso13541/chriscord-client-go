@@ -2376,6 +2376,57 @@ func (a *App) ReorderServers(domains []string) []SavedServer {
 	return a.servers
 }
 
+// OldServers: servers from the list this computer kept before each account
+// had its own, that aren't in this account's list — offered on the server
+// list so you can add back the ones that are yours. Join keys aren't sent.
+func (a *App) OldServers() []SavedServer {
+	slug := a.unlockedSlug()
+	a.mu.Lock()
+	have := append([]SavedServer{}, a.servers...)
+	a.mu.Unlock()
+	out := []SavedServer{}
+	for _, s := range oldServersFor(slug, have) {
+		s.ServerKey = ""
+		out = append(out, s)
+	}
+	return out
+}
+
+// RestoreOldServers adds the chosen old servers (by address), join keys
+// and all, to this account's list.
+func (a *App) RestoreOldServers(domains []string) []SavedServer {
+	slug := a.unlockedSlug()
+	a.mu.Lock()
+	have := append([]SavedServer{}, a.servers...)
+	a.mu.Unlock()
+	want := map[string]bool{}
+	for _, d := range domains {
+		want[d] = true
+	}
+	var add []SavedServer
+	for _, s := range oldServersFor(slug, have) {
+		if want[s.Domain] {
+			add = append(add, s)
+		}
+	}
+	a.mu.Lock()
+	a.servers = append(a.servers, add...)
+	out := append([]SavedServer{}, a.servers...)
+	a.mu.Unlock()
+	if len(add) > 0 {
+		saveServers(slug, out)
+	}
+	return out
+}
+
+// DismissOldServers: none of the old servers left are this account's —
+// stop offering them (to this account; others still see the offer).
+func (a *App) DismissOldServers() {
+	if slug := a.unlockedSlug(); validSlug(slug) {
+		os.WriteFile(filepath.Join(accountsDir(), slug, oldServersDismissedFile), []byte("1"), 0600)
+	}
+}
+
 func (a *App) RemoveServer(domain string) []SavedServer {
 	a.servers = removeServer(a.servers, domain)
 	saveServers(a.unlockedSlug(), a.servers)

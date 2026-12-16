@@ -106,6 +106,8 @@ export function DiscardConverted(arg1:string):Promise<void>;
 
 export function Disconnect():Promise<void>;
 
+export function DismissOldServers():Promise<void>;
+
 export function DownloadSearchCopy():Promise<void>;
 
 export function DropFiles(arg1:Array<string>):Promise<void>;
@@ -258,6 +260,8 @@ export function NativeCaptureInfo():Promise<Record<string, any>>;
 
 export function NoiseSuppression():Promise<boolean>;
 
+export function OldServers():Promise<Array<main.SavedServer>>;
+
 export function OpenAttachmentExternally(arg1:string,arg2:string):Promise<void>;
 
 export function OpenDownload(arg1:string):Promise<void>;
@@ -365,6 +369,8 @@ export function ResolveServerAddress(arg1:string):Promise<string>;
 export function RestartApp():Promise<void>;
 
 export function RestartToUpdate():Promise<void>;
+
+export function RestoreOldServers(arg1:Array<string>):Promise<Array<main.SavedServer>>;
 
 export function RetryDownload(arg1:string):Promise<void>;
 

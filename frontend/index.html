@@ -88,6 +88,14 @@ body.dragging-server, body.dragging-server * { cursor:grabbing !important; user-
 .btn-sm { padding:5px 10px; font-size:.78rem; }
 .btn-add-server { width:100%; max-width:480px; margin-top:10px; padding:13px; border-radius:10px; border:2px dashed var(--border); background:transparent; color:var(--text-muted); font-size:.9rem; font-weight:600; cursor:pointer; transition:border-color .15s,color .15s; }
 .btn-add-server:hover { border-color:var(--accent); color:var(--accent); }
+/* Servers from before each account had its own list (OldServers). */
+.old-servers { width:100%; max-width:480px; margin-bottom:12px; padding:12px 14px; border-radius:10px; border:1px solid var(--accent); background:var(--bg-light); color:var(--text); font-size:.88rem; }
+.old-servers p { margin:0 0 10px; line-height:1.4; }
+.old-servers .os-list { display:flex; flex-direction:column; gap:4px; margin:0 0 10px; max-height:220px; overflow-y:auto; }
+.old-servers label { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:6px; cursor:pointer; }
+.old-servers label:hover { background:var(--bg-darkest); }
+.old-servers label small { color:var(--text-muted); margin-left:auto; white-space:nowrap; }
+.old-servers .os-acts { display:flex; gap:8px; justify-content:flex-end; }
 .empty-hint { color:var(--text-muted); font-style:italic; font-size:.9rem; margin-top:16px; text-align:center; }
 
 /* MODAL */
@@ -2537,6 +2545,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
 <div id="screen-servers" class="hidden">
   <button class="settings-btn" id="settings-btn-servers" title="Settings"><svg class="ic" aria-hidden="true"><use href="#ic-settings"/></svg></button>
   <div class="servers-header"><h1>CHRISCORD</h1><p>Self-hosted chat — your server, your rules.</p></div>
+  <div class="old-servers hidden" id="old-servers"></div>
   <div class="server-list" id="server-list"></div>
   <button class="btn-add-server" id="open-add-btn"><svg class="ic" aria-hidden="true"><use href="#ic-add"/></svg> Add a Server</button>
   <p class="empty-hint hidden" id="no-servers-hint">No servers yet — add one above to get started.</p>
@@ -4647,10 +4656,35 @@ function extractURLs(text){
 
 // ── SERVER LIST ──────────────────────────────────────────────────
 async function loadServers(){state.servers=await window.go.main.App.GetServers();renderServers();}
+// Servers this computer kept before each account had its own list, not in
+// this account's: ticked ones are added (with their join keys) on "Add";
+// "None are mine" stops asking this account.
+async function renderOldServers(){
+  const box=document.getElementById('old-servers');if(!box)return;
+  let old=[];try{old=await window.go.main.App.OldServers()||[];}catch{}
+  if(!old.length){box.classList.add('hidden');box.innerHTML='';return;}
+  const sig=old.map(s=>s.domain).join('\n');
+  if(box.dataset.sig===sig&&!box.classList.contains('hidden'))return;
+  box.dataset.sig=sig;
+  box.innerHTML=`<p><b>Servers from before this update.</b> Each account now keeps its own server list. Tick the ones that are this account’s to add them back.</p>
+    <div class="os-list">${old.map(s=>`<label><input type="checkbox" value="${esc(s.domain)}" checked><span>${esc(s.custom_name||s.display_name||s.domain)}</span><small>${esc(s.domain)}${s.last_username?` · @${esc(s.last_username)}`:''}</small></label>`).join('')}</div>
+    <div class="os-acts"><button type="button" class="btn btn-ghost btn-sm" data-act="dismiss">None are mine</button><button type="button" class="btn btn-primary btn-sm" data-act="add">Add to this account</button></div>`;
+  box.classList.remove('hidden');
+  box.querySelector('[data-act="add"]').addEventListener('click',async()=>{
+    const pick=[...box.querySelectorAll('input:checked')].map(i=>i.value);
+    if(!pick.length)return;
+    state.servers=await window.go.main.App.RestoreOldServers(pick);
+    box.dataset.sig='';renderServers();
+  });
+  box.querySelector('[data-act="dismiss"]').addEventListener('click',async()=>{
+    await window.go.main.App.DismissOldServers();box.classList.add('hidden');box.innerHTML='';box.dataset.sig='';
+  });
+}
 function renderServers(){
   const list=document.getElementById('server-list'),hint=document.getElementById('no-servers-hint');
   list.innerHTML='';
-  if(!state.servers?.length){hint.classList.remove('hidden');return;}
+  renderOldServers();
+  if(!state.servers?.length){hint.classList.remove('hidden');renderServerRail();return;}
   hint.classList.add('hidden');
   state.servers.forEach(s=>{
     const card=document.createElement('div');card.className='server-card';card.dataset.domain=s.domain;
