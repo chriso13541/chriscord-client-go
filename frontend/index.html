@@ -1023,6 +1023,10 @@ body.call-mode #chat-header > :not(#call-mode-btn):not(.call-title):not(#plugin-
 body.call-mode #chat-header .call-title { display:flex; align-items:center; gap:6px; }
 body.call-mode #chat-header .call-title .ic { width:20px; height:20px; color:var(--text-muted); }
 body.call-mode #call-mode-btn { color:var(--accent); }
+/* In the call view the plugins sit to the left of "Chat", which stays the
+   rightmost button (in the chat it's the other way round). */
+body.call-mode #plugin-bar { order:1; margin-left:auto; }
+body.call-mode #call-mode-btn { order:2; margin-left:0; }
 body.call-mode #messages-area, body.call-mode #input-area, body.call-mode #members-panel, body.call-mode #drop-overlay { display:none !important; }
 body.call-mode #video-stage { flex:1; height:auto; max-height:none; border-bottom:none; padding:10px 14px 14px; }
 body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse { display:none; }
