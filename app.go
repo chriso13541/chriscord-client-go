@@ -1299,6 +1299,7 @@ type serverMsg struct {
 	DeniedMsg     string              `json:"message"` // on "action_denied": what you weren't allowed to do
 	Banned        bool                `json:"banned"` // on "kicked"
 	Reason        string              `json:"reason"` // on "kicked"
+	Left          bool                `json:"left"`   // on "kicked": you left yourself (LeaveServer)
 	Typing        bool                `json:"typing"`
 	All           []string            `json:"all"`
 	ID            string              `json:"id"`
@@ -1347,7 +1348,7 @@ type historyEvent struct {
 type usersEvent  struct { Online []string `json:"online"`; Statuses map[string]string `json:"statuses"`; All []string `json:"all"`; Owner string `json:"owner"`; Nicknames map[string]string `json:"nicknames"`; GlobalNicknames map[string]string `json:"global_nicknames"`; Activities map[string]Activity `json:"activities"`; Custom map[string]CustomStatusView `json:"custom"`; Sharing map[string]string `json:"sharing"`; Bots map[string]BotTag `json:"bots"`; Mobile []string `json:"mobile,omitempty"` }
 // Activity is what someone's playing (users messages): the game and since when.
 type Activity struct { Name string `json:"name"`; Since string `json:"since"` }
-type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"` }
+type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"`; Left bool `json:"left"` }
 type typingEvent struct { Username string `json:"username"`; Typing bool `json:"typing"` }
 // Keys: each person in a call's public key; Me: which name in it is this
 // account, found by key (a name is only unique on one server, and a server
@@ -1634,7 +1635,7 @@ func (a *App) handleMessage(raw []byte) {
 			domain := a.currentDomain()
 			a.serverNotices.note(domain, "server", msg.Changed, func(changed []string) { a.emitServerUpdated(domain, changed) })
 		case "kicked":
-			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason})
+			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason, Left: msg.Left})
 		case "typing":
 			runtime.EventsEmit(a.ctx, "chat:typing", typingEvent{Username: msg.Username, Typing: msg.Typing})
 		case "message_edit":
@@ -1997,6 +1998,55 @@ func (a *App) KickMember(username string, ban bool, reason string) error {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// LeaveServer leaves the server on screen for good: the server ends your
+// sessions and takes away your membership (and with it the channel keys),
+// and it comes off your server list. To come back you join again, with
+// its join key or an invite.
+func (a *App) LeaveServer() error {
+	a.mu.Lock(); domain := a.domain; token := a.token; a.mu.Unlock()
+	if domain == "" || token == "" { return fmt.Errorf("not connected") }
+	req, err := http.NewRequest("POST", normaliseHTTP(domain)+"/api/leave", bytes.NewReader([]byte("{}")))
+	if err != nil { return err }
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Session-Token", token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil { return fmt.Errorf("network error: %w", err) }
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("this server needs updating before you can leave it — you can still remove it from your list")
+	}
+	if resp.StatusCode >= 400 {
+		var e map[string]string; json.NewDecoder(resp.Body).Decode(&e)
+		if msg, ok := e["error"]; ok { return fmt.Errorf("%s", msg) }
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	slug := a.unlockedSlug()
+	a.mu.Lock()
+	a.servers = removeServer(a.servers, domain)
+	list := append([]SavedServer{}, a.servers...)
+	a.mu.Unlock()
+	saveServers(slug, list)
+	return nil
+}
+
+// DepartedMember is someone who's left the server on screen (GetDeparted).
+type DepartedMember struct {
+	Username    string `json:"username"`
+	Fingerprint string `json:"fingerprint"`
+	How         string `json:"how"` // "left" or "removed" (kicked or banned)
+	LeftAt      string `json:"left_at"`
+}
+
+// GetDeparted: who's left the server on screen, newest first — nil if the
+// server doesn't keep that list (it needs updating).
+func (a *App) GetDeparted() ([]DepartedMember, error) {
+	data, err := a.fetchAuthed("/api/departed")
+	if err != nil || data == nil { return nil, err }
+	out := []DepartedMember{}
+	if err := json.Unmarshal(data, &out); err != nil { return nil, err }
+	return out, nil
 }
 
 func (a *App) ReactToMessage(msgID, emoji string, on bool) error {
@@ -2406,6 +2456,10 @@ func (a *App) RestoreOldServers(domains []string) []SavedServer {
 	var add []SavedServer
 	for _, s := range oldServersFor(slug, have) {
 		if want[s.Domain] {
+			// The name it shows was whichever account last joined it on the
+			// shared list — not necessarily this one. It's filled in again,
+			// correctly, the next time you connect.
+			s.LastUsername = ""
 			add = append(add, s)
 		}
 	}
@@ -2416,16 +2470,15 @@ func (a *App) RestoreOldServers(domains []string) []SavedServer {
 	if len(add) > 0 {
 		saveServers(slug, out)
 	}
+	// Chosen: the ones left unticked are some other account's. Not offered
+	// to this one again.
+	dismissOldServers(slug)
 	return out
 }
 
 // DismissOldServers: none of the old servers left are this account's —
 // stop offering them (to this account; others still see the offer).
-func (a *App) DismissOldServers() {
-	if slug := a.unlockedSlug(); validSlug(slug) {
-		os.WriteFile(filepath.Join(accountsDir(), slug, oldServersDismissedFile), []byte("1"), 0600)
-	}
-}
+func (a *App) DismissOldServers() { dismissOldServers(a.unlockedSlug()) }
 
 func (a *App) RemoveServer(domain string) []SavedServer {
 	a.servers = removeServer(a.servers, domain)

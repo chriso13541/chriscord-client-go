@@ -266,6 +266,19 @@ body.resizing-panels, body.resizing-panels * { cursor:col-resize !important; use
 #server-info-pop .sip-desc { font-size:.86rem; line-height:1.45; white-space:pre-wrap; word-break:break-word; color:var(--text); }
 #server-info-pop .sip-owner { margin-top:12px; font-size:.8rem; color:var(--text-muted); display:flex; align-items:center; gap:4px; }
 #server-info-pop .sip-owner .ic { width:14px; height:14px; color:var(--yellow); }
+/* Server info card: who's left, and leaving */
+#server-info-pop .sip-leave { margin-top:14px; padding-top:12px; border-top:1px solid var(--border); }
+#server-info-pop .sip-leave .btn { display:inline-flex; align-items:center; gap:6px; width:100%; justify-content:center; }
+#server-info-pop .sip-leave .btn .ic { width:16px; height:16px; }
+#server-info-pop .sip-leave .sip-hint { text-align:center; }
+.departed-list { display:flex; flex-direction:column; gap:2px; max-height:55vh; overflow-y:auto; margin:0 0 12px; }
+.departed-row { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:6px; }
+.departed-row:hover { background:var(--bg-light); }
+.departed-row .dp-name { font-weight:600; color:var(--text-strong); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.departed-row .dp-fp { font-family:Consolas,monospace; font-size:.72rem; color:var(--text-muted); }
+.departed-row .dp-how { margin-left:auto; font-size:.75rem; color:var(--text-muted); white-space:nowrap; text-align:right; }
+.departed-row .dp-how b { font-weight:700; color:var(--text); }
+.departed-row .dp-how.removed b { color:var(--red-light); }
 /* Server version (server info card) */
 #server-info-pop .sip-ver { display:flex; gap:8px; align-items:flex-start; font-size:.84rem; line-height:1.35; }
 #server-info-pop .sip-ver > .ic { width:18px; height:18px; flex-shrink:0; margin-top:1px; }
@@ -1006,7 +1019,7 @@ body.pseudo-fs-on #titlebar { display:none; }
 #call-mode-btn:not(.hidden) + #mute-mentions-btn { margin-left:2px; }
 #chat-header .call-title { display:none; }
 #chat-header .call-title::before { content:none; }
-body.call-mode #chat-header > :not(#call-mode-btn):not(.call-title) { display:none; }
+body.call-mode #chat-header > :not(#call-mode-btn):not(.call-title):not(#plugin-bar) { display:none; }
 body.call-mode #chat-header .call-title { display:flex; align-items:center; gap:6px; }
 body.call-mode #chat-header .call-title .ic { width:20px; height:20px; color:var(--text-muted); }
 body.call-mode #call-mode-btn { color:var(--accent); }
@@ -5847,10 +5860,16 @@ function renderServerInfo(){
     ${can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
     <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button>`}</div>`:''}
     <div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
-    ${botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}</div>`;
+    <button class="btn btn-ghost sip-bots-btn" id="sip-departed" type="button" style="margin-top:6px">${icon('person_remove')}Who\u2019s left</button>
+    ${botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}
+    <div class="sip-leave">${state.serverOwner&&state.serverOwner===state.username
+      ?`<button class="btn btn-ghost" type="button" disabled>${icon('logout')}Leave Server</button><div class="sip-hint">You own this server \u2014 hand the crown to someone else in the admin panel first.</div>`
+      :`<button class="btn btn-danger" id="sip-leave" type="button">${icon('logout')}Leave Server</button>`}</div></div>`;
   wireInvite(pop);
   pop.querySelector('#sip-bots')?.addEventListener('click',e=>{e.stopPropagation();openServerBots();});
   pop.querySelector('#sip-roster')?.addEventListener('click',e=>{e.stopPropagation();openRosterModal();});
+  pop.querySelector('#sip-departed')?.addEventListener('click',e=>{e.stopPropagation();closeServerInfo();openDeparted();});
+  pop.querySelector('#sip-leave')?.addEventListener('click',e=>{e.stopPropagation();closeServerInfo();confirmLeaveServer();});
   pop.querySelector('#sip-settings')?.addEventListener('click',e=>{e.stopPropagation();closeServerInfo();openServerSettings();});
   wireServerVersion(pop);
   const banner=pop.querySelector('.sip-banner'),ic=pop.querySelector('.sip-icon');
@@ -5860,6 +5879,65 @@ function renderServerInfo(){
   if(iconUrl){ic.style.backgroundImage=`url("${iconUrl}")`;ic.style.cursor='zoom-in';ic.addEventListener('click',()=>{closeServerInfo();openLightbox(iconUrl,null,null);});}
   else{ic.style.backgroundColor=fallback;ic.textContent=(state.serverName||'?')[0].toUpperCase();}
   pop.querySelectorAll('.msg-link').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();openExternalURL(a.dataset.url);}));
+}
+// Who's left this server (left by themselves, or were removed), newest
+// first. Kept by the server until they join again.
+async function openDeparted(){
+  const name=state.serverName||state.domain;
+  const ov=document.createElement('div');ov.className='modal-overlay';
+  ov.innerHTML=`<div class="modal"><h2>Who\u2019s left ${esc(name)}</h2><div class="departed-list"><div class="empty-hint">Loading\u2026</div></div>
+    <div class="modal-actions"><button class="btn btn-ghost" id="dp-close">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>{ov.remove();document.removeEventListener('keydown',onKey,true);};
+  const onKey=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();close();}};
+  document.addEventListener('keydown',onKey,true);
+  ov.querySelector('#dp-close').onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
+  const list=ov.querySelector('.departed-list');
+  let rows;
+  try{rows=await window.go.main.App.GetDeparted();}
+  catch(err){list.innerHTML=`<div class="empty-hint">Couldn\u2019t get the list: ${esc(String(err).replace(/^Error: /,''))}</div>`;return;}
+  if(rows==null){list.innerHTML='<div class="empty-hint">This server doesn\u2019t keep track of who\u2019s left yet \u2014 it needs updating.</div>';return;}
+  if(!rows.length){list.innerHTML='<div class="empty-hint">Nobody\u2019s left since the server started keeping track.</div>';return;}
+  const when=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});};
+  list.innerHTML=rows.map(r=>`<div class="departed-row"><div style="min-width:0"><div class="dp-name">${esc(r.username)}</div><div class="dp-fp" title="Their account key">${esc((r.fingerprint||'').slice(0,16))}</div></div>
+    <div class="dp-how ${r.how==='left'?'left':'removed'}"><b>${r.how==='left'?'Left':'Removed'}</b><br>${esc(when(r.left_at))}</div></div>`).join('');
+}
+// Leave Server (the bottom of the server card): you're signed out of it,
+// your membership goes (the server keeps your messages), and it comes off
+// your list. Coming back takes its join key or an invite.
+let leavingServer=null;
+function confirmLeaveServer(){
+  const name=state.serverName||state.domain,domain=state.domain;
+  const s=(state.servers||[]).find(x=>bareDomain(x.domain)===bareDomain(domain));
+  const call=!!state.voiceHere&&!state.callAway;
+  const ov=document.createElement('div');ov.className='modal-overlay';
+  ov.innerHTML=`<div class="modal"><h2>Leave ${esc(name)}?</h2>
+    <p style="color:var(--text-muted);margin:0 0 12px">You\u2019ll be taken off its member list and it comes off your server list${call?' \u2014 your call on it ends':''}. Your messages stay. To come back you\u2019ll need its join key or a new invite${rosterLastState==='active'?', and to be approved on the signed member list again':''}.</p>
+    <div class="error-msg hidden" id="ls-err"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" id="ls-cancel">Cancel</button><button class="btn btn-danger" id="ls-go">Leave Server</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>{ov.remove();document.removeEventListener('keydown',onKey,true);};
+  const onKey=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();close();}};
+  document.addEventListener('keydown',onKey,true);
+  ov.querySelector('#ls-cancel').onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
+  ov.querySelector('#ls-go').onclick=async()=>{
+    const b=ov.querySelector('#ls-go');b.disabled=true;b.innerHTML='<span class="spinner"></span>';
+    leavingServer=domain; // the server's "you've left" notice is ours, not a kick (handleKicked)
+    try{await window.go.main.App.LeaveServer();}
+    catch(err){
+      leavingServer=null;
+      const el=ov.querySelector('#ls-err');el.textContent=String(err).replace(/^Error: /,'');el.classList.remove('hidden');
+      b.disabled=false;b.textContent='Leave Server';return;
+    }
+    close();
+    state.wsConnected=false;cancelReconnect(); // gone on purpose: no reconnecting
+    try{await goBack();}catch{}
+    forgetServerView(domain);
+    if(s&&isAutoJoin(s))setAutoJoin(s,false);
+    state.servers=await window.go.main.App.GetServers();renderServers();
+    leavingServer=null;
+    toast(`You left ${name}`);
+  };
 }
 function openServerInfo(){
   const pop=document.getElementById('server-info-pop'),btn=document.getElementById('server-info-btn');
@@ -6245,6 +6323,7 @@ function refreshMemberList(){if(lastUsersPayload)renderMembers({...lastUsersPayl
 // (reconnecting would just rejoin — for a kick that's allowed, but only
 // deliberately, from the server list).
 function handleKicked(e){
+  if(e?.left||leavingServer)return; // you left (confirmLeaveServer tidies up)
   const name=state.serverName||state.domain;
   state.wsConnected=false; // stops the disconnect handler from scheduling a reconnect
   cancelReconnect();

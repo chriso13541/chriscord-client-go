@@ -1258,6 +1258,24 @@ export namespace main {
 	        this.icon = source["icon"];
 	    }
 	}
+	export class DepartedMember {
+	    username: string;
+	    fingerprint: string;
+	    how: string;
+	    left_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DepartedMember(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.username = source["username"];
+	        this.fingerprint = source["fingerprint"];
+	        this.how = source["how"];
+	        this.left_at = source["left_at"];
+	    }
+	}
 	export class SavedServer {
 	    domain: string;
 	    server_key: string;

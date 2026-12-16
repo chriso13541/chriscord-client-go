@@ -150,6 +150,25 @@ func readLegacyServers() []SavedServer {
 
 const oldServersDismissedFile = "old_servers_dismissed"
 
+// dismissOldServers: this account has chosen (added its old servers, or
+// said none are its). Once every account on this computer has, nothing
+// needs the old shared list any more — and it holds join keys in a file
+// of its own — so it's deleted.
+func dismissOldServers(slug string) {
+	if !validSlug(slug) {
+		return
+	}
+	os.WriteFile(filepath.Join(accountsDir(), slug, oldServersDismissedFile), []byte("1"), 0600)
+	for _, acc := range ListAccounts() {
+		if _, err := os.Stat(filepath.Join(accountsDir(), acc.Slug, oldServersDismissedFile)); err != nil {
+			return
+		}
+	}
+	serversMu.Lock()
+	os.Remove(legacyServersPath())
+	serversMu.Unlock()
+}
+
 // oldServersFor: the servers in the old shared list that aren't in this
 // account's list, unless you've said none of them are yours.
 func oldServersFor(slug string, have []SavedServer) []SavedServer {

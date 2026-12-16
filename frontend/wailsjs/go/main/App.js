@@ -302,6 +302,10 @@ export function GetCustomStatus() {
   return window['go']['main']['App']['GetCustomStatus']();
 }
 
+export function GetDeparted() {
+  return window['go']['main']['App']['GetDeparted']();
+}
+
 export function GetDownloadSettings() {
   return window['go']['main']['App']['GetDownloadSettings']();
 }
@@ -444,6 +448,10 @@ export function KeybindEvent(arg1, arg2) {
 
 export function KickMember(arg1, arg2, arg3) {
   return window['go']['main']['App']['KickMember'](arg1, arg2, arg3);
+}
+
+export function LeaveServer() {
+  return window['go']['main']['App']['LeaveServer']();
 }
 
 export function LeaveVoiceChannel() {

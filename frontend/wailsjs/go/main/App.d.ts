@@ -152,6 +152,8 @@ export function GetCustomGames():Promise<Array<main.CustomGame>>;
 
 export function GetCustomStatus():Promise<main.CustomStatus>;
 
+export function GetDeparted():Promise<Array<main.DepartedMember>>;
+
 export function GetDownloadSettings():Promise<main.DownloadSettings>;
 
 export function GetDownloads():Promise<Array<main.Download>>;
@@ -223,6 +225,8 @@ export function JoinWithInvite(arg1:string,arg2:string):Promise<void>;
 export function KeybindEvent(arg1:string,arg2:boolean):Promise<void>;
 
 export function KickMember(arg1:string,arg2:boolean,arg3:string):Promise<void>;
+
+export function LeaveServer():Promise<void>;
 
 export function LeaveVoiceChannel():Promise<void>;
 
