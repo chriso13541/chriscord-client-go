@@ -2426,60 +2426,6 @@ func (a *App) ReorderServers(domains []string) []SavedServer {
 	return a.servers
 }
 
-// OldServers: servers from the list this computer kept before each account
-// had its own, that aren't in this account's list — offered on the server
-// list so you can add back the ones that are yours. Join keys aren't sent.
-func (a *App) OldServers() []SavedServer {
-	slug := a.unlockedSlug()
-	a.mu.Lock()
-	have := append([]SavedServer{}, a.servers...)
-	a.mu.Unlock()
-	out := []SavedServer{}
-	for _, s := range oldServersFor(slug, have) {
-		s.ServerKey = ""
-		out = append(out, s)
-	}
-	return out
-}
-
-// RestoreOldServers adds the chosen old servers (by address), join keys
-// and all, to this account's list.
-func (a *App) RestoreOldServers(domains []string) []SavedServer {
-	slug := a.unlockedSlug()
-	a.mu.Lock()
-	have := append([]SavedServer{}, a.servers...)
-	a.mu.Unlock()
-	want := map[string]bool{}
-	for _, d := range domains {
-		want[d] = true
-	}
-	var add []SavedServer
-	for _, s := range oldServersFor(slug, have) {
-		if want[s.Domain] {
-			// The name it shows was whichever account last joined it on the
-			// shared list — not necessarily this one. It's filled in again,
-			// correctly, the next time you connect.
-			s.LastUsername = ""
-			add = append(add, s)
-		}
-	}
-	a.mu.Lock()
-	a.servers = append(a.servers, add...)
-	out := append([]SavedServer{}, a.servers...)
-	a.mu.Unlock()
-	if len(add) > 0 {
-		saveServers(slug, out)
-	}
-	// Chosen: the ones left unticked are some other account's. Not offered
-	// to this one again.
-	dismissOldServers(slug)
-	return out
-}
-
-// DismissOldServers: none of the old servers left are this account's —
-// stop offering them (to this account; others still see the offer).
-func (a *App) DismissOldServers() { dismissOldServers(a.unlockedSlug()) }
-
 func (a *App) RemoveServer(domain string) []SavedServer {
 	a.servers = removeServer(a.servers, domain)
 	saveServers(a.unlockedSlug(), a.servers)
