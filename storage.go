@@ -44,6 +44,7 @@ func loadServers(slug string) []SavedServer {
 	data, err := os.ReadFile(accountServersPath(slug))
 	if err != nil {
 		writeServersFile(slug, nil) // a fresh, empty list of its own
+		forgetSyncedServerBase(slug)
 		return []SavedServer{}
 	}
 	var servers []SavedServer
@@ -86,6 +87,19 @@ func writeServersFile(slug string, servers []SavedServer) {
 	if os.Rename(tmp, accountServersPath(slug)) != nil {
 		os.Remove(tmp)
 	}
+}
+
+// forgetSyncedServerBase: an online account's sync remembers which servers
+// it had last time, and one missing now counts as removed — everywhere. A
+// list that has just started empty hasn't had anything removed from it, so
+// that memory is dropped: the next sync brings the synced ones back.
+func forgetSyncedServerBase(slug string) {
+	st, err := readCloudState(slug)
+	if err != nil || st == nil || len(st.Base.Servers) == 0 {
+		return
+	}
+	st.Base.Servers = nil
+	writeCloudState(slug, st)
 }
 
 // removeLegacyServerFiles deletes the old shared server lists (and the
