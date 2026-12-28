@@ -334,6 +334,8 @@ func (rc *rosterClient) refreshOnce() {
 		rc.tryJoin(seed)
 	}
 	rc.app.text.changed() // who gets keys may have changed: share with newcomers, etc.
+	// Lanes only open to plugins on the list: ones that couldn't before may now.
+	go rc.app.lanes.keysChanged()
 	if rc.app.e2ee != nil {
 		rc.app.e2ee.rosterChanged() // and who may hear this app's call (e2ee.go)
 	}

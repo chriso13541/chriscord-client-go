@@ -16369,12 +16369,20 @@ function renderComposerHighlight(){
 // takes lanes (the app's lanes_app.go: the server only passes them on),
 // else as they are. The box says which while you type one, and a command
 // is also posted in the channel, so everyone there sees what was asked.
-const plug={list:[],panels:new Map(),open:null,anchor:null,reply:null,replyTimer:0};
+const plug={list:[],panels:new Map(),came:[],loads:0,open:null,anchor:null,reply:null,replyTimer:0};
 // plug.panels: plugin id → Map(channel id, or '' for everyone → {panel, at})
 
+// plug.came: panels that arrived while the list was loading (plug.loads
+// under way). The list was made before them, so they're put back after it's
+// taken — else the panel a plugin sends the moment its lane opens, which is
+// just then, was lost, and stayed empty until someone typed a command.
 async function loadPlugins(){
+  plug.loads++;
+  try{await loadPluginList();}finally{if(!--plug.loads)plug.came=[];}
+}
+async function loadPluginList(){
   if(!state.domain){plug.list=[];plug.panels=new Map();renderPluginBar();return;}
-  const domain=state.domain;
+  const domain=state.domain,from=plug.came.length;
   let d={};
   try{d=JSON.parse(await window.go.main.App.ServerPlugins()||'{}');}catch{return;}
   if(state.domain!==domain)return;
@@ -16387,9 +16395,15 @@ async function loadPlugins(){
     for(const x of p.panels||[])if(x&&x.panel)m.set(x.board_id||'',{panel:x.panel,at:Date.now()});
     plug.panels.set(p.id,m);
   }
+  for(const c of plug.came.slice(from))if(c.domain===domain&&pluginById(c.plugin)&&!pluginBlocked(c.plugin))setPluginPanel(c);
   if(plug.open&&!plug.list.some(p=>p.id===plug.open))closePluginPop();
   renderPluginBar();
   if(plug.open)renderPluginPop();
+}
+function setPluginPanel({plugin,board,panel,at}){
+  let m=plug.panels.get(plugin);
+  if(!m){m=new Map();plug.panels.set(plugin,m);}
+  if(panel)m.set(board,{panel,at});else m.delete(board);
 }
 function pluginById(id){return plug.list.find(p=>p.id===id)||null;}
 // A plugin started or stopped (its account came online or went): load the
@@ -16739,10 +16753,9 @@ function onPluginEvent(raw){
   if(v.type==='plugin_notice'){addPluginNotice(v);return;}
   if(v.type==='plugin_panel'){
     if(!v.plugin)return;
-    let m=plug.panels.get(v.plugin);
-    if(!m){m=new Map();plug.panels.set(v.plugin,m);}
-    const key=v.board_id||'';
-    if(v.panel&&typeof v.panel==='object')m.set(key,{panel:v.panel,at:Date.now()});else m.delete(key);
+    const c={domain:state.domain,plugin:v.plugin,board:v.board_id||'',panel:v.panel&&typeof v.panel==='object'?v.panel:null,at:Date.now()};
+    setPluginPanel(c);
+    if(plug.loads)plug.came.push(c);
     const p=pluginById(v.plugin);if(p&&!p.connected&&v.panel){p.connected=true;}
     renderPluginBar();
     if(plug.open===v.plugin)renderPluginPop();
