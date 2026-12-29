@@ -503,7 +503,7 @@ img.plug-ico { border-radius:4px; }
 /* Over the bottom of the chat rather than in line above the box: showing
    and fading it doesn't move the messages. Mostly opaque, so a search's
    answer stays easy to read. */
-#plug-reply { position:absolute; left:20px; right:20px; bottom:100%; margin:0 0 8px; z-index:5;
+#plug-reply { position:absolute; left:20px; right:20px; bottom:100%; margin:0 0 26px; z-index:5;
   background:color-mix(in srgb, var(--bg-mid) 90%, transparent); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
   box-shadow:0 6px 20px rgba(0,0,0,.35); max-height:40vh; overflow-y:auto; }
 /* Going away: a quick fade rather than vanishing (hideReplyBox). */
@@ -1074,7 +1074,7 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 #drop-overlay { position:absolute; inset:0; background:rgba(114,137,218,.12); border:3px dashed var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; z-index:50; pointer-events:none; font-size:1.4rem; font-weight:700; color:var(--accent); gap:12px; }
 
 #messages-area { flex:1; display:flex; flex-direction:column; min-height:0; position:relative; }
-#messages { flex:1; overflow-y:auto; overflow-anchor:none; padding:16px 20px; display:flex; flex-direction:column; }
+#messages { flex:1; overflow-y:auto; overflow-anchor:none; padding:16px 20px 26px; display:flex; flex-direction:column; } /* 26px: room for #typing-line */
 
 /* Messages */
 .msg-group { display:flex; gap:12px; padding:4px 8px; border-radius:4px; transition:background .1s; position:relative; }
@@ -1086,7 +1086,7 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
   100% { background:transparent; }
 }
 .msg-highlight { animation:msg-highlight-pulse 2s ease-in-out; }
-#jump-to-present-btn { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; border:none; border-radius:20px; padding:8px 18px; font-size:.83rem; font-weight:600; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.35); z-index:40; }
+#jump-to-present-btn { position:absolute; bottom:32px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; border:none; border-radius:20px; padding:8px 18px; font-size:.83rem; font-weight:600; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.35); z-index:40; }
 #jump-to-present-btn:hover { background:var(--accent-dim); }
 .msg-group:hover .msg-actions { opacity:1; }
 .msg-avatar { width:36px; height:36px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.85rem; color:#fff; margin-top:2px; }
@@ -1715,6 +1715,12 @@ img.emoji { width:1.7em; height:1.7em; vertical-align:-.45em; margin:0 .05em; ob
 .presence.st-typing i { width:3px; height:3px; border-radius:50%; background:#fff; animation:typing-dot 1.2s infinite ease-in-out; }
 .presence.st-typing i:nth-child(2) { animation-delay:.15s; } .presence.st-typing i:nth-child(3) { animation-delay:.3s; }
 @keyframes typing-dot { 0%,60%,100% { opacity:.35; transform:translateY(0); } 30% { opacity:1; transform:translateY(-1.5px); } }
+/* Who's typing on the server, just above the message box: in the room kept
+   under the last message, so nothing moves when it comes and goes. */
+#typing-line { position:absolute; left:20px; bottom:100%; margin-bottom:3px; max-width:calc(100% - 40px); box-sizing:border-box; height:20px; padding:0 10px 0 7px; border-radius:10px; background:var(--bg-mid); color:var(--text); display:flex; align-items:center; gap:7px; font-size:.78rem; line-height:20px; white-space:nowrap; pointer-events:none; }
+#typing-line.hidden { display:none; }
+#typing-line .tl-text { display:flex; min-width:0; white-space:pre; }
+#typing-line b { color:var(--text-strong); font-weight:600; max-width:180px; overflow:hidden; text-overflow:ellipsis; }
 /* Badge on an avatar (bottom-left panel, profile cards) */
 .avatar-badge-wrap { position:relative; display:inline-flex; flex-shrink:0; }
 .avatar-badge { position:absolute; right:-3px; bottom:-3px; padding:2px; border-radius:8px; background:var(--bg-mid); line-height:0; }
@@ -2808,6 +2814,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
           <div id="sticker-picker" class="hidden" role="dialog" aria-label="Stickers"></div>
           <div id="emoji-suggest" class="hidden" role="listbox"></div>
           <div id="plug-suggest" class="hidden" role="listbox"></div>
+          <div id="typing-line" class="hidden"></div>
           <div id="plug-reply" class="hidden"></div>
           <div id="reply-bar" class="hidden"><svg class="ic" aria-hidden="true" style="width:16px;height:16px"><use href="#ic-reply"/></svg><span>Replying to <b id="reply-bar-name"></b></span><button class="rb-x" id="reply-bar-x" title="Cancel reply (Esc)"><svg class="ic" aria-hidden="true"><use href="#ic-close"/></svg></button></div>
           <div id="paste-offer" class="hidden"><svg class="ic" aria-hidden="true"><use href="#ic-description"/></svg><span>That's a long paste (<b class="po-len"></b> characters).</span><button type="button" class="po-go">Send as a .txt file</button><button type="button" class="rb-x" title="Keep it as a message"><svg class="ic" aria-hidden="true"><use href="#ic-close"/></svg></button></div>
@@ -5604,7 +5611,7 @@ function onServerSwitched(){
   const keepSpeaking=Object.fromEntries(Object.entries(state.voiceSpeaking||{}).filter(([k])=>here&&k.startsWith(here+':')));
   leaveServerView();
   lastViewVoice=backVoice;
-  state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;
+  state.onlineUsers=[];state.userStatuses={};lastUsersPayload=null;clearRemoteTyping();
   state.voiceChannels=keepChannels;state.voiceReconnecting=keepReconnecting;state.voiceSpeaking=keepSpeaking;
   // A fresh connection has no call running here — so if the server still
   // lists us in one, that's left over from a crashed/closed app: clear it
@@ -14526,6 +14533,7 @@ function refreshPresenceBadges(){
   const set=(el,st)=>{el.innerHTML=presenceBadge(st);el.classList.toggle('is-mobile',st==='mobile');};
   document.querySelectorAll('[data-presence-user]').forEach(el=>set(el,userPresence(el.dataset.presenceUser)));
   if(state.username)document.querySelectorAll('[data-presence-user-self]').forEach(el=>set(el,userPresence(state.username)));
+  renderTypingLine();
   updateDock();
 }
 function renderStatusMenu(menu){
@@ -14636,10 +14644,25 @@ function stopTyping(){
 }
 // Typing — everyone else. Each "typing" expires on its own after 10 s
 // unless refreshed, so a lost "stopped" message can't leave it stuck.
-const typingUsers=new Map(); // username → expiry timer
+const typingUsers=new Map(); // username → expiry timer, in the order they began
+function clearRemoteTyping(){for(const t of typingUsers.values())clearTimeout(t);typingUsers.clear();renderTypingLine();}
+// "a is typing…", "a and b are typing…", "a, b, and 2 others are typing…"
+// above the message box: anyone on the server, whichever channel they're in.
+function renderTypingLine(){
+  const el=document.getElementById('typing-line');if(!el)return;
+  const who=[...typingUsers.keys()].filter(u=>u!==state.username&&(state.onlineUsers||[]).includes(u));
+  const [a,b]=who.map(u=>`<b>${esc(displayName(u))}</b>`),more=who.length-2;
+  const names=!who.length?'':who.length===1?a:more?`${a}, ${b}, and ${more} other${more===1?'':'s'}`:`${a} and ${b}`;
+  const html=names&&`${names} ${who.length===1?'is':'are'} typing…`;
+  if(el._html===html)return; // unchanged: the dots carry on where they were
+  el._html=html;
+  el.classList.toggle('hidden',!html);
+  el.innerHTML=html&&`${presenceBadge('typing')}<span class="tl-text">${html}</span>`;
+}
 function setRemoteTyping(user,typing){
-  clearTimeout(typingUsers.get(user));typingUsers.delete(user);
-  if(typing)typingUsers.set(user,setTimeout(()=>{typingUsers.delete(user);refreshPresenceBadges();},TYPING_IDLE_MS+1000));
+  clearTimeout(typingUsers.get(user));
+  if(!typing)typingUsers.delete(user);
+  else typingUsers.set(user,setTimeout(()=>{typingUsers.delete(user);refreshPresenceBadges();},TYPING_IDLE_MS+1000));
   refreshPresenceBadges();
 }
 function initPresence(){
