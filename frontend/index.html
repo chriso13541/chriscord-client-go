@@ -1899,6 +1899,14 @@ img.emoji { width:1.7em; height:1.7em; vertical-align:-.45em; margin:0 .05em; ob
 /* ── @mentions ─────────────────────────────────────────────────── */
 .mention { display:inline; padding:0 3px; border-radius:4px; background:rgba(114,137,218,.22); color:var(--accent); font-weight:600; cursor:pointer; }
 .mention:hover { background:var(--accent); color:#fff; }
+.mention.gone { background:rgba(255,255,255,.07); color:var(--text-muted); cursor:default; }
+#mention-card { position:fixed; z-index:600; display:flex; align-items:center; gap:10px; max-width:300px; padding:9px 13px 9px 10px; border-radius:8px; background:var(--bg-darkest); border:1px solid var(--border); box-shadow:0 6px 20px rgba(0,0,0,.45); pointer-events:none; animation:tip-in .1s ease-out; }
+#mention-card .user-avatar { width:38px; height:38px; font-size:.95rem; flex-shrink:0; }
+#mention-card > div:last-child { min-width:0; display:flex; flex-direction:column; line-height:1.3; }
+#mention-card b { color:var(--text-strong); font-size:.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#mention-card span { color:var(--text); font-size:.8rem; overflow-wrap:anywhere; }
+#mention-card small { color:var(--text-muted); font-size:.72rem; }
+#mention-card small.on { color:var(--green); }
 .msg-group.mentions-me { background:rgba(250,166,26,.08); box-shadow:inset 2px 0 0 var(--yellow); }
 .msg-group.mentions-me:hover { background:rgba(250,166,26,.12); }
 .board-item .mention-badge { margin-left:auto; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--red); color:#fff; font-size:.66rem; font-weight:800; display:inline-flex; align-items:center; justify-content:center; }
@@ -4307,6 +4315,10 @@ function renderTextOnly(text) {
 }
 
 // ── @MENTIONS ────────────────────────────────────────────────────
+// A mention is sent as @name..<the person's whole key> (handle.go): it's for
+// whoever has that key, whatever they're called, and shows as their name now.
+// You type and see only @name, or @name..2345 when two people share a name.
+// Messages from before this, and from older apps, just say the name:
 // "@name" where name is a member of this server shows as a highlighted
 // chip (click it for their profile); a message that mentions you is tinted
 // like Discord's; a new one plays the mention sound and badges its channel.
@@ -4340,6 +4352,70 @@ function knownUsernames(){
 }
 let mentionReCache={key:'',re:null};
 const reEscape=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const MENTION_KEY_RE=/@([^@\n]{1,64}?)\.\.([0-9a-f]{64})(?![0-9a-z])/gi;
+const keyOf=u=>state.handles?.[u]?.full.slice(-64)||'';
+function userOfKey(key){key=key.toLowerCase();return Object.keys(state.handles||{}).find(u=>keyOf(u)===key)||'';}
+const sharesName=u=>Object.keys(state.handles||{}).some(o=>o!==u&&o.toLowerCase()===u.toLowerCase());
+// What to type to mention someone.
+const typedMention=u=>sharesName(u)?state.handles[u].short:'@'+u;
+// What you typed → what's sent. A name nobody here has, or one that could be
+// two people, is left as it is.
+function typedToMentions(text){
+  const names=Object.keys(state.handles||{}).filter(n=>!n.includes('@')).sort((a,b)=>b.length-a.length);
+  if(!names.length||!text.includes('@'))return text;
+  const re=new RegExp(`(^|[^\\w@])@(${names.map(reEscape).join('|')})(?:\\.\\.([0-9a-f]{4,64}))?(?![\\w])`,'gi');
+  return text.split(/(https?:\/\/[^\s<>"]+)/).map((part,i)=>i%2?part:part.replace(re,(all,lead,name,tag='')=>{
+    if(tag.length===64)return all; // (has its key already)
+    const same=names.filter(n=>n.toLowerCase()===name.toLowerCase());
+    const tagged=tag?same.filter(n=>keyOf(n).endsWith(tag.toLowerCase())):[];
+    if(tagged.length===1)return lead+state.handles[tagged[0]].full;
+    const u=same.includes(name)?name:same.length===1?same[0]:'';
+    return u?lead+state.handles[u].full+(tag?'..'+tag:''):all;
+  })).join('');
+}
+// And back, for editing. Someone who's gone keeps their key, or it'd be lost.
+function mentionsToTyped(text){
+  const put=short=>text.replace(MENTION_KEY_RE,(m,n,k)=>{const u=userOfKey(k);return !u?m:short?state.handles[u].short:typedMention(u);});
+  const t=put(false);
+  return typedToMentions(t)===text?t:put(true);
+}
+// A message's text with its mentions as plain words.
+function mentionNames(text,name=u=>u){
+  return text.replace(MENTION_KEY_RE,(m,n,k)=>{const u=userOfKey(k);return '@'+(u?name(u):`${n}..${k.slice(-4)}`);});
+}
+// "..2345" after a name someone else here goes by too.
+function nameEnd(u){
+  const n=displayName(u).toLowerCase();
+  return Object.keys(state.handles||{}).some(o=>o!==u&&displayName(o).toLowerCase()===n)?state.handles[u]?.short.match(/\.\.[0-9a-f]+$/)?.[0]||'':'';
+}
+function mentionHTML(u){return `<span class="mention${u===state.username?' me':''}" data-user="${esc(u)}">@<span data-dn="${esc(u)}">${esc(displayName(u))}</span>${nameEnd(u)}</span>`;}
+// Mentions drawn before the member list was here.
+function findGoneMentions(){
+  document.querySelectorAll('.mention.gone').forEach(el=>{const u=userOfKey(el.dataset.key);if(u)el.outerHTML=mentionHTML(u);});
+}
+// Resting on a mention: who it is, before you click.
+(()=>{
+  let timer=null,on=null;
+  const hide=()=>{clearTimeout(timer);on=null;document.getElementById('mention-card')?.remove();};
+  document.addEventListener('mouseover',e=>{
+    const m=e.target.closest?.('.mention[data-user]');
+    if(m===on)return;
+    hide();if(!m)return;
+    on=m;timer=setTimeout(()=>{
+      if(on!==m||!m.isConnected)return;
+      const u=m.dataset.user,card=document.createElement('div');card.id='mention-card';
+      const there=(state.onlineUsers||[]).includes(u);
+      card.innerHTML=`<div class="user-avatar"></div><div><b>${esc(displayName(u))}</b><span>${esc(state.handles?.[u]?.short||'@'+u)}</span><small class="${there?'on':''}">${there?'Online':'Offline'}</small></div>`;
+      document.body.appendChild(card);
+      const av=card.querySelector('.user-avatar');setAvatarFallback(av,u);applyUserAvatar(av,u);
+      const a=m.getClientRects()[0]||m.getBoundingClientRect(),c=card.getBoundingClientRect();
+      card.style.left=Math.max(6,Math.min(innerWidth-c.width-6,a.left+a.width/2-c.width/2))+'px';
+      card.style.top=(a.top-c.height-8>38?a.top-c.height-8:a.bottom+8)+'px';
+    },300);
+  });
+  ['mousedown','wheel','keydown'].forEach(ev=>document.addEventListener(ev,hide,true));
+  window.addEventListener('blur',hide);
+})();
 function mentionRegex(){
   const names=knownUsernames().sort((a,b)=>b.length-a.length);
   const key=names.join('\n');
@@ -4357,16 +4433,24 @@ function highlightMentions(escapedHtml){
   // No "@", no mention — skips rebuilding the member list for every message
   // without one (every message drawn used to do it, from every loaded message).
   if(!escapedHtml.includes('@'))return escapedHtml;
-  const re=mentionRegex();if(!re)return escapedHtml;
-  const byLower=new Map(knownUsernames().map(n=>[esc(n).toLowerCase(),n]));
-  return escapedHtml.replace(re,(all,lead,name)=>{
-    const real=byLower.get(name.toLowerCase())||name;
-    const me=real===state.username;
-    return `${lead}<span class="mention${me?' me':''}" data-user="${esc(real)}">@${dnHTML(real)}</span>`;
+  // The ones with a key first, set aside so the names in them aren't looked at again.
+  const done=[];
+  escapedHtml=escapedHtml.replace(MENTION_KEY_RE,(m,name,key)=>{
+    const u=userOfKey(key);
+    done.push(u?mentionHTML(u):`<span class="mention gone" data-key="${key.toLowerCase()}" title="Not on this server">@${name}..${key.slice(-4)}</span>`);
+    return `\u0001${done.length-1}\u0001`;
   });
+  const back=h=>done.length?h.replace(/\u0001(\d+)\u0001/g,(m,i)=>done[i]??m):h;
+  const re=mentionRegex();if(!re)return back(escapedHtml);
+  const byLower=new Map(knownUsernames().map(n=>[esc(n).toLowerCase(),n]));
+  return back(escapedHtml.replace(re,(all,lead,name)=>lead+mentionHTML(byLower.get(name.toLowerCase())||name)));
 }
 function mentionsMe(text){
   if(!text||!state.username||!text.includes('@'))return false;
+  // By key where there's one: someone else with your name isn't you.
+  const mine=keyOf(state.username);let hit=false;
+  text=text.replace(MENTION_KEY_RE,(m,name,key)=>{if(mine?key.toLowerCase()===mine:name.toLowerCase()===state.username.toLowerCase())hit=true;return ' ';});
+  if(hit)return true;
   return new RegExp(`(^|[^\\w@])@${reEscape(state.username)}(?![\\w])`,'i').test(text);
 }
 // Mentions in other channels: a red @ count on that channel until you open it.
@@ -4495,7 +4579,8 @@ function cancelReply(){
 }
 function replyPreviewText(r){
   if(!r||r.deleted)return '<i>Original message was deleted</i>';
-  if(r.content)return emojify(esc(r.content.replace(/\s+/g,' ')));
+  // (Cut short at 200 characters, perhaps in the middle of a mention's key.)
+  if(r.content)return emojify(esc(mentionNames(r.content.length<200?r.content:r.content.replace(/(@[^@\n]{1,64}?)\.{1,2}[0-9a-f]{0,63}$/i,'$1'),u=>displayName(u)+nameEnd(u)).replace(/\s+/g,' ')));
   return r.attachments?`<i>Click to see attachment${r.attachments>1?'s':''}</i>`:'<i>(no text)</i>';
 }
 function replyLineHTML(r,replyTo){
@@ -4674,12 +4759,13 @@ function customTokenHTML(name,id){const c=CUSTOM_BY_ID.get(id.toLowerCase());ret
 function visibleCustomEmojis(){return [...CUSTOM_BY_ID.values()].filter(c=>!c.hidden);}
 // ":name:" → token, for each visible custom emoji name you typed.
 function typedToTokens(text){
+  text=typedToMentions(text);
   if(!CUSTOM_BY_NAME.size)return text;
   return text.replace(/(?<![\w<]):([A-Za-z0-9_]{2,32}):(?!\w)/g,(m,name)=>{const c=CUSTOM_BY_NAME.get(name.toLowerCase());return c?customToken(c):m;});
 }
 // Token → ":name:" when typing that name back gives the same emoji.
 function tokensToTyped(text){
-  return text.replace(CUSTOM_TOKEN_RE,(m,a,name,id)=>{
+  return mentionsToTyped(text).replace(CUSTOM_TOKEN_RE,(m,a,name,id)=>{
     const c=CUSTOM_BY_ID.get(id.toLowerCase());
     return c&&CUSTOM_BY_NAME.get(c.name.toLowerCase())===c?`:${c.name}:`:m;
   });
@@ -8004,7 +8090,7 @@ function renderMembers(payload){
   state.customStatuses=payload?.custom||{};
   state.sharing=payload?.sharing||{};
   if(payload&&'nicknames' in payload){state.nicknames=payload.nicknames||{};state.globalNicknames=payload.global_nicknames||{};}
-  state.handles=payload?.handles||{};
+  state.handles=payload?.handles||{};findGoneMentions();
   if(payload&&'owner' in payload)state.serverOwner=payload.owner||'';
   state.bots=payload?.bots||{};
   const onlineSet=new Set(online),offline=all.filter(u=>!onlineSet.has(u));
@@ -9626,7 +9712,7 @@ function appendMessage(msg){
   // would already point at msg itself.
   let last=c.lastElementChild;
   if(last===outboxEl)last=last.previousElementSibling; // (waiting messages, kept last)
-  const prev=(last&&last.classList.contains('msg-group'))?{username:last.dataset.username,created_at:last.dataset.ts}:null;
+  const prev=(last&&last.classList.contains('msg-group'))?{username:last.dataset.username,created_at:last.dataset.ts,kind:last.dataset.kind||'',unverified:!!last.dataset.unverified}:null;
   if(!prev||dayKey(prev.created_at)!==dayKey(msg.created_at))c.appendChild(buildDateSeparator(msg.created_at));
   const wasNearBottom=(c.scrollHeight-c.scrollTop-c.clientHeight)<150;
   c.appendChild(buildMsgEl(msg,isGroupedWith(prev,msg)));
@@ -10298,7 +10384,7 @@ function buildSearchResultRow(msg){
     <div class="sr-head"><div class="sr-avatar" data-pfp-user="${esc(msg.username)}" style="background-color:${colour}">${initial}</div><span class="sr-user">${dnHTML(msg.username)}</span><span class="sr-channel">#${esc(msg.board_name)}</span><span class="sr-time" title="${hoverTime}">${time}</span></div>
     ${images.length?`<div class="sr-images${images.length>1?' multi':''}"></div>`:''}
     ${files.map(a=>`<div class="sr-attach" title="${esc(a.name||'File')}${a.missing?' (not found)':''}">${icon(a.missing?'error':fileTypeIcon(a.name,a.mime))}<span>${esc(a.name||'File')}${a.missing?' (not found)':''}</span></div>`).join('')}
-    ${msg.content?`<div class="sr-content">${emojify(esc(msg.content))}</div>`:''}`; // (the text under its attachments, as in the chat)
+    ${msg.content?`<div class="sr-content">${emojify(esc(mentionNames(msg.content,displayName)))}</div>`:''}`; // (the text under its attachments, as in the chat)
   // Image previews use the same session image cache as the chat, so a
   // picture that's already on screen isn't downloaded again. Clicking one
   // opens it in the image viewer; clicking anywhere else on the row still
@@ -10331,7 +10417,7 @@ function importedTagHTML(msg){
 function buildSystemMsgEl(msg){
   const leave=msg.kind==='leave';
   const div=document.createElement('div');
-  div.className='msg-group msg-system'+(leave?' sys-leave':'');div.dataset.id=msg.id;div.dataset.username=msg.username;div.dataset.ts=msg.created_at||'';
+  div.className='msg-group msg-system'+(leave?' sys-leave':'');div.dataset.kind=msg.kind;div.dataset.id=msg.id;div.dataset.username=msg.username;div.dataset.ts=msg.created_at||'';
   const name=`<span class="msg-username sys-name" data-user="${esc(msg.username)}"${nameColor(msg.username)?` style="color:${nameColor(msg.username)}"`:''}>${dnHTML(msg.username)}</span>${botTag(msg.username)}`;
   // A few friendly variations, picked by message id so everyone sees the same one.
   const lines=leave
@@ -10353,6 +10439,7 @@ function buildMsgEl(msg,grouped){
 
   const div=document.createElement('div');
   div.className='msg-group'+(grouped?' grouped':'')+(msg.reply_to?' has-reply':'')+(pingsMe(msg)?' mentions-me':'');
+  if(msg.unverified)div.dataset.unverified='1';
   div.dataset.id=msg.id;div.dataset.username=msg.username;div.dataset.ts=msg.created_at||'';
   {const bp=pluginOfUser(msg.username);if(bp&&pluginBlocked(bp.id))div.classList.add('from-blocked');}
   div.innerHTML=`${msg.reply_to?replyLineHTML(msg.reply,msg.reply_to):''}
@@ -10566,7 +10653,7 @@ function startEdit(msgEl,msg){
     const newContent=typedToTokens(ta.value.trim());
     // Text can be emptied only if there's still an attachment to show;
     // otherwise the message would be blank (use Delete for that).
-    if(newContent===original||(!newContent&&!hasAttachments)){close();return;}
+    if(newContent===original||ta.value.trim()===tokensToTyped(original).trim()||(!newContent&&!hasAttachments)){close();return;}
     try{
       await window.go.main.App.EditMessage(msg.id,newContent);
       msg.content=newContent;
@@ -15342,7 +15429,7 @@ function messageMenu(msgEl,msg,e){
     (selection||link||imgAttach)?'-':null,
     can(PERM.SEND)?{label:'Reply',icon:'reply',action:()=>startReply(msg)}:null,
     can(PERM.REACT)?{label:'Add Reaction',icon:'add_reaction',action:()=>openReactionPicker(msg,pointAnchor(e.clientX,e.clientY))}:null,
-    msg.content?{label:'Copy Text',icon:'content_copy',action:()=>{copyText(msg.content.replace(CUSTOM_TOKEN_RE,(m,a,name,id)=>`:${CUSTOM_BY_ID.get(id.toLowerCase())?.name||name}:`).replace(STICKER_TOKEN_RE,(m,name,id)=>`[sticker: ${STICKER_BY_ID.get(id.toLowerCase())?.name||name}]`));toast('Text copied');}}:null,
+    msg.content?{label:'Copy Text',icon:'content_copy',action:()=>{copyText(mentionNames(msg.content).replace(CUSTOM_TOKEN_RE,(m,a,name,id)=>`:${CUSTOM_BY_ID.get(id.toLowerCase())?.name||name}:`).replace(STICKER_TOKEN_RE,(m,name,id)=>`[sticker: ${STICKER_BY_ID.get(id.toLowerCase())?.name||name}]`));toast('Text copied');}}:null,
     {label:'Copy Message Link',icon:'link',action:()=>{copyText(messageLink(msg));toast('Message link copied');}},
     !(can(PERM.PIN)||can(PERM.MANAGE))?null:{label:msg.pinned?'Unpin Message':'Pin Message',icon:msg.pinned?'keep_off':'keep',action:async()=>{
       try{await window.go.main.App.SetMessagePinned(msg.id,!msg.pinned);}catch(err){toast((msg.pinned?'Unpin':'Pin')+' failed: '+err,true);}
@@ -15490,7 +15577,7 @@ function acceptEmojiSuggest(){
   const ta=document.getElementById('msg-input'),pick=suggest.items[suggest.index];
   closeEmojiSuggest();
   if(!pick)return;
-  if(suggest.kind==='user'){replaceBeforeCaret(ta,suggest.start,'@'+pick.user+' ');ta.focus();return;}
+  if(suggest.kind==='user'){replaceBeforeCaret(ta,suggest.start,typedMention(pick.user)+' ');ta.focus();return;}
   if(pick[1].custom){
     const c=pick[1].custom;
     replaceBeforeCaret(ta,suggest.start,`:${c.name}: `);noteRecentEmoji('c:'+c.id);ta.focus();return;
@@ -15503,7 +15590,7 @@ function acceptEmojiSuggest(){
 function renderUserSuggest(q){
   const box=document.getElementById('emoji-suggest');
   box.innerHTML=`<div class="es-title">Members${q?` matching @${esc(q)}`:''}</div>`+suggest.items.map((it,i)=>
-    `<div class="es-row${i===suggest.index?' on':''}" data-i="${i}"><div class="user-avatar" data-pfp-user="${esc(it.user)}"></div><span>${esc(displayName(it.user))}${displayName(it.user)!==it.user?`<span class="es-handle">${esc(it.user)}</span>`:''}</span><span class="es-status">${it.online?'online':''}</span></div>`).join('');
+    `<div class="es-row${i===suggest.index?' on':''}" data-i="${i}"><div class="user-avatar" data-pfp-user="${esc(it.user)}"></div><span>${esc(displayName(it.user))}${state.handles?.[it.user]||displayName(it.user)!==it.user?`<span class="es-handle">${esc(state.handles?.[it.user]?.short||it.user)}</span>`:''}</span><span class="es-status">${it.online?'online':''}</span></div>`).join('');
   box.querySelectorAll('.es-row').forEach(r=>{
     const av=r.querySelector('.user-avatar'),u=suggest.items[+r.dataset.i].user;setAvatarFallback(av,u);applyUserAvatar(av,u);
     r.addEventListener('mousedown',ev=>{ev.preventDefault();suggest.index=+r.dataset.i;acceptEmojiSuggest();});
@@ -16520,8 +16607,8 @@ function renderComposerHighlight(){
   if(v.includes('@')){
     const names=knownUsernames().sort((a,b)=>b.length-a.length);
     if(names.length){
-      const re=new RegExp(`(^|[^\\w@])@(${names.map(reEscape).join('|')})(?![\\w])`,'gi');
-      let m;while((m=re.exec(v))){const at=m.index+m[1].length;marks.push([at,at+1+m[2].length,'hl-mention']);}
+      const re=new RegExp(`(^|[^\\w@])@(${names.map(reEscape).join('|')})(?:\\.\\.[0-9a-f]{4,64})?(?![\\w])`,'gi');
+      let m;while((m=re.exec(v)))marks.push([m.index+m[1].length,m.index+m[0].length,'hl-mention']);
     }
   }
   for(const [a,b] of misspelledRanges(v,ta.selectionStart))if(!marks.some(([x,y])=>a<y&&b>x))marks.push([a,b,'hl-spell']);

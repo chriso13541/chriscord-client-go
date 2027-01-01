@@ -32,15 +32,15 @@ import (
 	"github.com/gordonklaus/portaudio"
 )
 
-// sfxQueue mixes any number of sounds, 48 kHz mono, as they're asked for.
+// sfxQueue mixes any number of sounds, 48 kHz stereo, as they're asked for.
 type sfxQueue struct {
 	mu      sync.Mutex
 	playing []sfxVoice
 }
 
 type sfxVoice struct {
-	pcm  []float32
-	pos  int
+	pcm  []float32 // left, right, left, right…
+	pos  int       // in pairs
 	gain float64
 }
 
@@ -57,7 +57,7 @@ func (q *sfxQueue) busy() bool {
 }
 
 // mixInto adds the next len(buf)/ch samples of everything playing to buf
-// (interleaved, ch channels — the same sound on each).
+// (interleaved, ch channels: left and right on two, both on one).
 func (q *sfxQueue) mixInto(buf []int16, ch int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -67,15 +67,19 @@ func (q *sfxQueue) mixInto(buf []int16, ch int) {
 	frames := len(buf) / ch
 	kept := q.playing[:0]
 	for _, v := range q.playing {
-		n := min(frames, len(v.pcm)-v.pos)
+		n := min(frames, len(v.pcm)/2-v.pos)
 		for i := 0; i < n; i++ {
-			s := float64(v.pcm[v.pos+i]) * v.gain * 32767
-			for c := 0; c < ch; c++ {
-				mixInto(&buf[i*ch+c], s)
+			at := (v.pos + i) * 2
+			l, r := float64(v.pcm[at])*v.gain*32767, float64(v.pcm[at+1])*v.gain*32767
+			if ch == 1 {
+				mixInto(&buf[i], (l+r)/2)
+				continue
 			}
+			mixInto(&buf[i*ch], l)
+			mixInto(&buf[i*ch+1], r)
 		}
 		v.pos += n
-		if v.pos < len(v.pcm) {
+		if v.pos < len(v.pcm)/2 {
 			kept = append(kept, v)
 		}
 	}
@@ -112,7 +116,8 @@ func sfxSound(name string) ([]float32, error) {
 }
 
 // decodeWav48k: a PCM .wav (8/16/24/32-bit integer or 32-bit float, any
-// channels) as 48 kHz mono float samples.
+// channels) as 48 kHz stereo float samples, left then right. One channel
+// goes to both; of more than two, the first two are the left and right.
 func decodeWav48k(b []byte) ([]float32, error) {
 	if len(b) < 12 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
 		return nil, errors.New("not a WAV file")
@@ -148,10 +153,9 @@ func decodeWav48k(b []byte) ([]float32, error) {
 		return nil, errors.New("not a PCM WAV file")
 	}
 	frames := len(data) / (bytes * ch)
-	mono := make([]float64, frames)
+	both := make([]float64, frames*2)
 	for i := 0; i < frames; i++ {
-		sum := 0.0
-		for c := 0; c < ch; c++ {
+		for c := 0; c < min(ch, 2); c++ {
 			p := data[(i*ch+c)*bytes:]
 			var v float64
 			switch {
@@ -166,20 +170,25 @@ func decodeWav48k(b []byte) ([]float32, error) {
 			default:
 				v = float64(int32(binary.LittleEndian.Uint32(p))) / 2147483648
 			}
-			sum += v
+			both[i*2+c] = v
 		}
-		mono[i] = sum / float64(ch)
+		if ch == 1 {
+			both[i*2+1] = both[i*2]
+		}
 	}
 	// To 48 kHz, by straight-line interpolation (fine for short effects).
-	out := make([]float32, int(int64(frames)*voiceSampleRate/int64(rate)))
+	n := int(int64(frames) * voiceSampleRate / int64(rate))
+	out := make([]float32, n*2)
 	step := float64(rate) / voiceSampleRate
-	for i := range out {
+	for i := 0; i < n; i++ {
 		x := float64(i) * step
 		j := int(x)
 		f := x - float64(j)
-		a := mono[min(j, frames-1)]
-		b := mono[min(j+1, frames-1)]
-		out[i] = float32(a + (b-a)*f)
+		for c := 0; c < 2; c++ {
+			a := both[min(j, frames-1)*2+c]
+			b := both[min(j+1, frames-1)*2+c]
+			out[i*2+c] = float32(a + (b-a)*f)
+		}
 	}
 	return out, nil
 }

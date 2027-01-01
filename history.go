@@ -641,7 +641,7 @@ func (t *textCrypto) recOf(m *SearchResult) histRec {
 // recFrom: the searchable parts of a message that's already readable.
 func recFrom(id, board, user, created, content string, atts []Attachment) histRec {
 	r := histRec{ID: id, B: board, U: user, T: parseMillis(created)}
-	parts := []string{content}
+	parts := []string{withoutKeys(content)}
 	for _, a := range atts {
 		parts = append(parts, a.Name)
 		r.K |= hasFile

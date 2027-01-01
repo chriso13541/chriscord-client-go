@@ -26,3 +26,11 @@ func TestHandles(t *testing.T) {
 		t.Error("made a username without a name or a key")
 	}
 }
+
+func TestSearchingMentions(t *testing.T) {
+	key := strings.Repeat("0a", 32)
+	r := recFrom("1", "b", "u", "2027-01-01T00:00:00Z", "hi @Mary Jane.."+key+" welcome", nil)
+	if !r.matches(parseQuery(`"mary jane welcome"`), nil) || r.matches(parseQuery(key), nil) {
+		t.Errorf("searched as %q", r.X)
+	}
+}

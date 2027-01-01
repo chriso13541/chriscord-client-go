@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -83,6 +84,15 @@ func (a *App) handles(said map[string]string) map[string]Handle {
 	}
 	return handlesOf(keys)
 }
+
+// A mention is sent as @name..<the whole key>, so it's for one person
+// whatever they're called, then or later. (Apps from before this read the
+// @name at its start.) The page makes and shows them: typedToMentions and
+// highlightMentions in index.html.
+var mentionKey = regexp.MustCompile(`(?i)(@[^@\n]{1,64}?)\.\.[0-9a-f]{64}\b`)
+
+// withoutKeys: a message's words as they're read, for searching.
+func withoutKeys(text string) string { return mentionKey.ReplaceAllString(text, "$1") }
 
 // pinnedIdentities: every key remembered for the people on domain.
 func pinnedIdentities(domain string) map[string]string {
