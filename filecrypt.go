@@ -42,6 +42,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -730,8 +731,13 @@ func (a *App) writeE2EEZip(ctx context.Context, w io.Writer, files []*fileEntry)
 // safeFileName keeps a file name from pointing anywhere else.
 func safeFileName(name string) string {
 	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	name = strings.TrimLeft(name, ".")
+	name = strings.TrimLeft(name, ". ")
+	name = strings.TrimRight(name, ". ") // (Windows drops these)
 	name = strings.Map(func(r rune) rune {
+		// Text-direction marks can hide what a name really ends with.
+		if r == 0x200e || r == 0x200f || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			return -1
+		}
 		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
 			return '_'
 		}
@@ -740,5 +746,11 @@ func safeFileName(name string) string {
 	if name == "" {
 		return "file"
 	}
+	if reDeviceName.MatchString(name) {
+		name = "_" + name
+	}
 	return name
 }
+
+// reDeviceName: names Windows keeps for devices, with any ending.
+var reDeviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)`)

@@ -92,6 +92,34 @@ func systemFFmpegLacks(p string) string {
 	return ""
 }
 
+// sameAsPacked: whether the file at p is exactly what gz unpacks to. It's
+// about to be run, so that it's there isn't enough to go by.
+func sameAsPacked(gz []byte, p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return false
+	}
+	a, b := make([]byte, 1<<16), make([]byte, 1<<16)
+	for {
+		n, err := io.ReadFull(zr, a)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return false
+		}
+		if m, _ := io.ReadFull(f, b[:n]); m != n || !bytes.Equal(a[:n], b[:n]) {
+			return false
+		}
+		if n < len(a) { // all of ours: the file has to end here too
+			m, _ := f.Read(b)
+			return m == 0
+		}
+	}
+}
+
 func unpackBundledFFmpeg() (string, error) {
 	if bundledFFmpegFile == "" {
 		return "", nil
@@ -107,7 +135,7 @@ func unpackBundledFFmpeg() (string, error) {
 	}
 	dir := filepath.Join(cache, "chriscord", "ffmpeg", hex.EncodeToString(sum[:])[:16])
 	dest := filepath.Join(dir, ffmpegExeName)
-	if st, err := os.Stat(dest); err == nil && st.Size() > 0 {
+	if sameAsPacked(gz, dest) {
 		return dest, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {

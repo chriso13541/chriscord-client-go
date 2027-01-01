@@ -56,8 +56,8 @@ set -eu
 TARGET=${1:-}
 case "$TARGET" in windows|linux) ;; *) echo "usage: $0 windows|linux" >&2; exit 2 ;; esac
 
-FFMPEG_VER=n9.0.2        # FFmpeg release tag
-X264_REF=stable          # x264 branch
+FFMPEG_VER=n9.0.3        # FFmpeg release tag
+X264_REF=31e19f92f00c7003fa115047ce50978bc98c3a0d  # x264 commit (its stable branch, December 2026)
 VPL_REF=v2.17.0          # Intel libvpl (Quick Sync) tag, Windows only
 VPX_REF=v1.15.0          # libvpx (VP8 encoder) tag, Linux only
 NVHDR_REF=n12.1.14.0     # nv-codec-headers (NVENC) tag. This sets the OLDEST NVIDIA driver
@@ -76,7 +76,7 @@ get() { # url dir
   [ -d "$2" ] || { mkdir -p "$2"; curl -fsSL "$1" | tar xz --strip-components=1 -C "$2"; }
 }
 get "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/$FFMPEG_VER" ffmpeg-src
-get "https://codeload.github.com/mirror/x264/tar.gz/refs/heads/$X264_REF" x264-src
+get "https://codeload.github.com/mirror/x264/tar.gz/$X264_REF" x264-src
 get "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/$NVHDR_REF" nvhdr-src
 
 case "$(uname -s)" in MINGW*|MSYS*|UCRT*|CLANG*) NATIVE_WIN=1 ;; *) NATIVE_WIN=0 ;; esac

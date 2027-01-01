@@ -101,6 +101,11 @@ func splitNul(b []byte) []string {
 	return out
 }
 
+// gameEnv is all that's looked at of a program's environment: the rest
+// (which can have passwords and keys in it) isn't kept.
+var gameEnv = map[string]bool{"DISPLAY": true, "WAYLAND_DISPLAY": true, "WINEPREFIX": true, "STEAM_COMPAT_DATA_PATH": true,
+	"SteamAppId": true, "SteamGameId": true, "STEAM_COMPAT_APP_ID": true}
+
 func readEnviron(path string) map[string]string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -108,7 +113,7 @@ func readEnviron(path string) map[string]string {
 	}
 	env := map[string]string{}
 	for _, kv := range splitNul(raw) {
-		if i := strings.IndexByte(kv, '='); i > 0 {
+		if i := strings.IndexByte(kv, '='); i > 0 && gameEnv[kv[:i]] {
 			env[kv[:i]] = kv[i+1:]
 		}
 	}

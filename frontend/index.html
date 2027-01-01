@@ -1163,6 +1163,13 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .link-preview:hover .link-preview-play { background:rgba(0,0,0,.75); transform:scale(1.06); }
 .link-preview .link-preview-video { margin:12px 0 0; width:100%; border:none; border-radius:6px; overflow:hidden; }
 .link-embed { margin-top:6px; }
+/* A linked picture or video that hasn't been fetched (linkedMedia). */
+.link-ask { position:relative; display:flex; width:fit-content; max-width:min(100%,520px); padding:0; border:none; border-radius:8px; overflow:hidden; background:var(--bg-mid); color:var(--text); font:inherit; font-size:.82rem; cursor:pointer; text-align:left; }
+.link-ask>span { display:flex; align-items:center; gap:8px; padding:10px 14px; min-width:0; }
+.link-ask .la-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.link-ask>img { display:block; max-width:100%; max-height:350px; }
+.link-ask.has-pic>span { position:absolute; left:8px; bottom:8px; max-width:calc(100% - 16px); box-sizing:border-box; padding:4px 10px; border-radius:12px; background:rgba(0,0,0,.65); color:#fff; font-size:.74rem; }
+.link-ask:hover { filter:brightness(1.12); }
 
 /* Multi-image grid */
 /* Images keep their own aspect ratio — the box is sized to the picture
@@ -3040,6 +3047,8 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <p class="settings-hint" style="margin-top:0">Misspelled words get a red underline in the message box; right-click one for suggestions or to add it to your dictionary.</p>
         <label class="check-row" style="margin-bottom:4px"><input type="checkbox" id="ap-previews"> Make link previews for links I send</label>
         <p class="settings-hint" style="margin-top:0">Your app fetches the page when you send a link and puts its title and picture inside your encrypted message — the server never sees the link. The site sees your connection, as if you'd opened it. Off: links are sent without a preview.</p>
+        <label class="check-row" style="margin-bottom:4px"><input type="checkbox" id="ap-linked"> Load linked pictures and videos by themselves</label>
+        <p class="settings-hint" style="margin-top:0">Off: what someone links to shows a small copy from their message, and is only fetched when you click it. On: it's fetched as soon as it's on screen, which lets whoever runs that site see your IP address and when you looked.</p>
       </div>
       <div class="ap-override">
         <label class="settings-label" for="ap-ring">Speaking ring</label>
@@ -9245,18 +9254,48 @@ async function maybeRenderPreviews(msgEl,text,msg){
 
   // A direct link to an image or a video: no need to ask the server.
   const path=linkPath(url);
-  if(LINK_IMAGE.test(path)){appendMediaEmbed(body,{kind:'image',image:url,url});return;}
-  if(LINK_VIDEO.test(path)){appendMediaEmbed(body,{kind:'video',video:url,url});return;}
-
   // The sender's preview, from inside the message.
-  const p=msg?.preview;
-  if(!p||p.url!==url)return;
+  const p=msg?.preview?.url===url?msg.preview:null;
+  const mine=msg?.username===state.username;
+  if(LINK_IMAGE.test(path)){linkedMedia(body,{kind:'image',image:url,url},p?.image,mine);return;}
+  if(LINK_VIDEO.test(path)){linkedMedia(body,{kind:'video',video:url,url},null,mine);return;}
+  if(!p)return;
   if(!p.title&&!p.description&&!p.image&&!p.kind&&!p.video)return;
   // A link the sender's app found is an image or video file itself.
-  if(p.kind==='image'){appendMediaEmbed(body,{kind:'image',image:url,url});return;}
-  if(p.kind==='video'){appendMediaEmbed(body,{kind:'video',video:url,url});return;}
+  if(p.kind==='image'){linkedMedia(body,{kind:'image',image:url,url},p.image,mine);return;}
+  if(p.kind==='video'){linkedMedia(body,{kind:'video',video:url,url},null,mine);return;}
   if(p.image&&!/^data:image\/jpeg;base64,/.test(p.image))p.image=null;
-  appendPreviewCard(body,p,url);
+  appendPreviewCard(body,p,url,mine);
+}
+
+// Someone else's linked picture or video is only fetched from where it is
+// when asked to (or with the setting on): fetching it shows whoever runs that
+// site your IP address and when you looked. Until then there's the small copy
+// the sender's app put in the message, or a button. Your own your app has
+// been to already.
+let linkedMediaOn=localStorage.getItem('linkedMedia')==='1';
+const linkedMediaShown=new Set(); // links asked for, this time the app's been open
+function linkedMedia(body,p,small,mine){
+  if(linkedMediaOn||mine||linkedMediaShown.has(p.url)){appendMediaEmbed(body,p);return;}
+  const b=linkedMediaButton(p.url,p.kind,small,()=>{b.remove();appendMediaEmbed(body,p);});
+  b.classList.add('link-embed');
+  body.insertBefore(b,body.querySelector('.msg-reactions'));
+}
+function linkedMediaButton(url,kind,small,load){
+  let host='';try{host=new URL(url).hostname.replace(/^www\./,'');}catch{}
+  const b=document.createElement('button');b.type='button';b.className='link-ask';
+  b.title=`Load it from ${host}, which will see your IP address`;
+  if(/^data:image\/jpeg;base64,/.test(small||'')){
+    b.classList.add('has-pic');
+    const i=document.createElement('img');i.alt='';i.src=small;
+    i.addEventListener('error',()=>{i.remove();b.classList.remove('has-pic');},{once:true});
+    b.appendChild(i);
+  }
+  const s=document.createElement('span');
+  s.innerHTML=`${icon(kind==='video'?'video_file':'image')}<span class="la-text">${kind==='video'?'Show video':'Show picture'} from ${esc(host)}</span>`;
+  b.appendChild(s);
+  b.addEventListener('click',e=>{e.stopPropagation();linkedMediaShown.add(url);load();});
+  return b;
 }
 
 // A linked image or video shown as itself — like an attachment, loaded
@@ -9283,7 +9322,7 @@ function linkVideoPlayer(src){
   return buildMediaPlayer({url:src,name:name||'Video',external:true},'video');
 }
 
-function appendPreviewCard(body,p,url){
+function appendPreviewCard(body,p,url,mine){
   const card=document.createElement('div');card.className='link-preview';
   card.addEventListener('click',()=>window.go.main.App.GetFileURL(url).then(()=>{})); // open externally
   card.addEventListener('click',()=>openExternalURL(url));
@@ -9295,13 +9334,18 @@ function appendPreviewCard(body,p,url){
   // Video sites' descriptions are their uploader's notes run together into
   // one line (YouTube's "…InsaneMy Content is now…"): left out, like Discord.
   if(p.description&&!video)html+=`<div class="link-preview-desc">${esc(p.description)}</div>`;
+  const play=p.video&&(linkedMediaOn||mine||linkedMediaShown.has(p.video));
   if(p.image&&!p.video)html+=`<div class="link-preview-media"><img class="link-preview-img" src="${esc(p.image)}" alt="" onerror="this.parentElement.remove()">${video?`<span class="link-preview-play">${icon('play_arrow')}</span>`:''}</div>`;
   card.innerHTML=html;
   if(p.video){ // the page's video, playable right here (clicks on it don't open the page)
-    const player=linkVideoPlayer(p.video);
-    player.classList.add('link-preview-video');
-    player.addEventListener('click',e=>e.stopPropagation());
-    card.appendChild(player);
+    const add=()=>{
+      const player=linkVideoPlayer(p.video);
+      player.classList.add('link-preview-video');
+      player.addEventListener('click',e=>e.stopPropagation());
+      card.appendChild(player);
+    };
+    if(play)add();
+    else{const b=linkedMediaButton(p.video,'video',p.image,()=>{b.remove();add();});b.style.marginTop='12px';card.appendChild(b);}
   }
   body.insertBefore(card,body.querySelector('.msg-reactions')); // reactions stay last
 }
@@ -14694,7 +14738,7 @@ function initPresence(){
 // locally, so they travel in the exported account key. On sign-in the
 // account's copy wins — that's how an imported account brings its look.
 function collectClientSettings(){
-  return {v:1,appearance,appearanceOverride,elasticScroll:elasticOn,ringStyle,sounds:soundSettings,spellcheck:spellOn,spellWords,videoConvert:videoConvertOn,performance:perfSettings,linkPreviews:previewsOn};
+  return {v:1,appearance,appearanceOverride,elasticScroll:elasticOn,ringStyle,sounds:soundSettings,spellcheck:spellOn,spellWords,videoConvert:videoConvertOn,performance:perfSettings,linkPreviews:previewsOn,linkedMedia:linkedMediaOn};
 }
 async function persistClientSettings(){
   try{await window.go.main.App.SaveClientSettings(JSON.stringify(collectClientSettings()));}
@@ -14712,6 +14756,7 @@ async function loadClientSettings(){
   if(s.performance&&typeof s.performance==='object'){perfSettings={...perfSettings,...s.performance};localStorage.setItem('perfSettings',JSON.stringify(perfSettings));try{applyPerfSettings(false);}catch{}}
   if(typeof s.spellcheck==='boolean'){spellOn=s.spellcheck;localStorage.setItem('spellcheck',spellOn?'1':'0');const b=document.getElementById('ap-spell');if(b)b.checked=spellOn;if(spellOn)startSpellcheck();}
   if(typeof s.linkPreviews==='boolean'){previewsOn=s.linkPreviews;localStorage.setItem('linkPreviews',previewsOn?'1':'0');const b=document.getElementById('ap-previews');if(b)b.checked=previewsOn;window.go.main.App.SetLinkPreviews(previewsOn).catch(()=>{});}
+  if(typeof s.linkedMedia==='boolean'){linkedMediaOn=s.linkedMedia;localStorage.setItem('linkedMedia',linkedMediaOn?'1':'0');const b=document.getElementById('ap-linked');if(b)b.checked=linkedMediaOn;}
   if(Array.isArray(s.spellWords)){spellWords=s.spellWords.filter(w=>typeof w==='string');localStorage.setItem('spellWords',JSON.stringify(spellWords));spellWorker?.postMessage({type:'setCustom',words:spellWords});}
   if(['instant','fade','grow'].includes(s.ringStyle)){ringStyle=s.ringStyle;localStorage.setItem('ringStyle',ringStyle);applyRingStyle();}
   if(typeof s.elasticScroll==='boolean'){elasticOn=s.elasticScroll;localStorage.setItem('elasticScroll',elasticOn?'1':'0');const b=document.getElementById('ap-elastic');if(b)b.checked=elasticOn;}
@@ -17633,8 +17678,14 @@ function initLinkPreviewSetting(){
   box.checked=previewsOn;window.go.main.App.SetLinkPreviews(previewsOn).catch(()=>{});
   box.addEventListener('change',()=>{previewsOn=box.checked;localStorage.setItem('linkPreviews',previewsOn?'1':'0');window.go.main.App.SetLinkPreviews(previewsOn).catch(()=>{});persistClientSettings();});
 }
+function initLinkedMediaSetting(){
+  const box=document.getElementById('ap-linked');if(!box)return;
+  box.checked=linkedMediaOn;
+  box.addEventListener('change',()=>{linkedMediaOn=box.checked;localStorage.setItem('linkedMedia',linkedMediaOn?'1':'0');persistClientSettings();});
+}
 function initSpellcheck(){
   initLinkPreviewSetting();
+  initLinkedMediaSetting();
   const box=document.getElementById('ap-spell');
   box.checked=spellOn;
   box.addEventListener('change',()=>{

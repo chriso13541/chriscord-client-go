@@ -27,11 +27,14 @@ import (
 	_ "image/png"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -114,7 +117,9 @@ func makeLinkPreview(ctx context.Context, client *http.Client, link string) (*te
 	}
 	switch linkExt(link) {
 	case "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp":
-		return &textLinkPreview{U: link, K: "image"}, nil
+		// A small copy goes in the message: whoever reads it only fetches the
+		// picture itself when they ask to (linkedMediaOn in the page).
+		return &textLinkPreview{U: link, K: "image", I: thumbnailFrom(ctx, client, link)}, nil
 	case "mp4", "webm", "mov", "m4v":
 		return &textLinkPreview{U: link, K: "video"}, nil
 	}
@@ -140,7 +145,11 @@ func makeLinkPreview(ctx context.Context, client *http.Client, link string) (*te
 		}
 		page, base, kind, err := fetchPage(ctx, client, link, ua)
 		if kind != "" {
-			return &textLinkPreview{U: link, K: kind}, nil
+			p := &textLinkPreview{U: link, K: kind}
+			if kind == "image" {
+				p.I = thumbnailFrom(ctx, client, link)
+			}
+			return p, nil
 		}
 		if err != nil {
 			if i == 0 {
@@ -763,6 +772,40 @@ func redditPreview(ctx context.Context, client *http.Client, link string) *textL
 	return p
 }
 
+// publicOnly reaches the internet, but never this computer or its network: a
+// link, or where a site sends it on to, mustn't get at what's in here (a
+// router's pages, say). Checked on the address that's really connected to.
+var publicOnly = &http.Transport{
+	DialContext: (&net.Dialer{Timeout: previewTimeout, Control: func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || !publicAddr(ap.Addr()) {
+			return errors.New("that's on a private network")
+		}
+		return nil
+	}}).DialContext,
+	ForceAttemptHTTP2: true, TLSHandshakeTimeout: previewTimeout, IdleConnTimeout: 30 * time.Second, MaxIdleConns: 8,
+}
+
+// privateNets: what netip's own IsPrivate and the like don't cover.
+var privateNets = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("2002::/16"), // IPv4 addresses inside IPv6 ones
+}
+
+func publicAddr(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	if !a.IsGlobalUnicast() || a.IsPrivate() || (a.Is6() && a.As16()[0]&0xe0 != 0x20) {
+		return false
+	}
+	for _, n := range privateNets {
+		if n.Contains(a) {
+			return false
+		}
+	}
+	return true
+}
+
 // previewFor makes the preview for a message being sent (nil if it has no
 // link, or the page can't be fetched in time — it's sent without).
 func previewFor(text string) *textLinkPreview {
@@ -772,7 +815,7 @@ func previewFor(text string) *textLinkPreview {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), previewTimeout)
 	defer cancel()
-	client := &http.Client{Timeout: previewTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := &http.Client{Timeout: previewTimeout, Transport: publicOnly, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
