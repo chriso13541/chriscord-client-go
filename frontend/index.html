@@ -1723,6 +1723,8 @@ img.emoji { width:1.7em; height:1.7em; vertical-align:-.45em; margin:0 .05em; ob
 #emoji-card { position:fixed; z-index:400; pointer-events:none; display:flex; flex-direction:column; align-items:center; gap:6px; max-width:240px; padding:10px 14px; background:var(--bg-darkest); border:1px solid var(--border); border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.5); opacity:0; transform:translateY(4px); transition:opacity .12s, transform .12s; }
 #emoji-card.on { opacity:1; transform:none; }
 #emoji-card img { width:72px; height:72px; object-fit:contain; }
+#emoji-card .user-avatar { width:56px; height:56px; font-size:1.4rem; flex-shrink:0; }
+#emoji-card .user-avatar.there { box-shadow:0 0 0 2px var(--bg-darkest),0 0 0 4px var(--green); }
 #emoji-card .ec-name { font-weight:800; font-size:.88rem; color:var(--text-strong); text-align:center; word-break:break-word; }
 #emoji-card .ec-sub { font-size:.75rem; color:var(--text-muted); text-align:center; }
 .em-row .em-edit { display:inline-flex; border:none; background:none; color:var(--text-muted); cursor:pointer; padding:4px; border-radius:4px; }
@@ -1900,13 +1902,6 @@ img.emoji { width:1.7em; height:1.7em; vertical-align:-.45em; margin:0 .05em; ob
 .mention { display:inline; padding:0 3px; border-radius:4px; background:rgba(114,137,218,.22); color:var(--accent); font-weight:600; cursor:pointer; }
 .mention:hover { background:var(--accent); color:#fff; }
 .mention.gone { background:rgba(255,255,255,.07); color:var(--text-muted); cursor:default; }
-#mention-card { position:fixed; z-index:600; display:flex; align-items:center; gap:10px; max-width:300px; padding:9px 13px 9px 10px; border-radius:8px; background:var(--bg-darkest); border:1px solid var(--border); box-shadow:0 6px 20px rgba(0,0,0,.45); pointer-events:none; animation:tip-in .1s ease-out; }
-#mention-card .user-avatar { width:38px; height:38px; font-size:.95rem; flex-shrink:0; }
-#mention-card > div:last-child { min-width:0; display:flex; flex-direction:column; line-height:1.3; }
-#mention-card b { color:var(--text-strong); font-size:.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#mention-card span { color:var(--text); font-size:.8rem; overflow-wrap:anywhere; }
-#mention-card small { color:var(--text-muted); font-size:.72rem; }
-#mention-card small.on { color:var(--green); }
 .msg-group.mentions-me { background:rgba(250,166,26,.08); box-shadow:inset 2px 0 0 var(--yellow); }
 .msg-group.mentions-me:hover { background:rgba(250,166,26,.12); }
 .board-item .mention-badge { margin-left:auto; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--red); color:#fff; font-size:.66rem; font-weight:800; display:inline-flex; align-items:center; justify-content:center; }
@@ -4393,29 +4388,6 @@ function mentionHTML(u){return `<span class="mention${u===state.username?' me':'
 function findGoneMentions(){
   document.querySelectorAll('.mention.gone').forEach(el=>{const u=userOfKey(el.dataset.key);if(u)el.outerHTML=mentionHTML(u);});
 }
-// Resting on a mention: who it is, before you click.
-(()=>{
-  let timer=null,on=null;
-  const hide=()=>{clearTimeout(timer);on=null;document.getElementById('mention-card')?.remove();};
-  document.addEventListener('mouseover',e=>{
-    const m=e.target.closest?.('.mention[data-user]');
-    if(m===on)return;
-    hide();if(!m)return;
-    on=m;timer=setTimeout(()=>{
-      if(on!==m||!m.isConnected)return;
-      const u=m.dataset.user,card=document.createElement('div');card.id='mention-card';
-      const there=(state.onlineUsers||[]).includes(u);
-      card.innerHTML=`<div class="user-avatar"></div><div><b>${esc(displayName(u))}</b><span>${esc(state.handles?.[u]?.short||'@'+u)}</span><small class="${there?'on':''}">${there?'Online':'Offline'}</small></div>`;
-      document.body.appendChild(card);
-      const av=card.querySelector('.user-avatar');setAvatarFallback(av,u);applyUserAvatar(av,u);
-      const a=m.getClientRects()[0]||m.getBoundingClientRect(),c=card.getBoundingClientRect();
-      card.style.left=Math.max(6,Math.min(innerWidth-c.width-6,a.left+a.width/2-c.width/2))+'px';
-      card.style.top=(a.top-c.height-8>38?a.top-c.height-8:a.bottom+8)+'px';
-    },300);
-  });
-  ['mousedown','wheel','keydown'].forEach(ev=>document.addEventListener(ev,hide,true));
-  window.addEventListener('blur',hide);
-})();
 function mentionRegex(){
   const names=knownUsernames().sort((a,b)=>b.length-a.length);
   const key=names.join('\n');
@@ -14661,12 +14633,13 @@ function initStickerPicker(){
 // ── EMOJI HOVER CARD ─────────────────────────────────────────────
 // Hovering an emoji in a message, reply or search result shows it big
 // with its name (and, for a server emoji, where it's from); hovering a
-// reaction shows its emoji big with who reacted. Replaces the plain
+// reaction shows its emoji big with who reacted; hovering a mention shows
+// who it is, before you click. Replaces the plain
 // tooltip. The pickers have their own preview footer instead.
 // What the emoji card is for (and so not the plain tooltip): a reaction
-// chip, or an emoji outside the pickers.
+// chip, an emoji outside the pickers, or a mention.
 function emojiCardTarget(target){
-  const el=target?.closest?.('.reaction:not(.add):not(.more)')||target?.closest?.('img.emoji');
+  const el=target?.closest?.('.reaction:not(.add):not(.more)')||target?.closest?.('.mention[data-user]')||target?.closest?.('img.emoji');
   if(!el||el.closest('#emoji-picker,#sticker-picker,#emoji-suggest,.modal'))return null;
   return el;
 }
@@ -14674,7 +14647,16 @@ function initEmojiCard(){
   const card=document.createElement('div');card.id='emoji-card';document.body.appendChild(card);
   let timer=null,cur=null;
   const hide=()=>{clearTimeout(timer);timer=null;cur=null;card.classList.remove('on');};
-  const show=el=>{
+  const show=(el,at)=>{
+    let r=el.getBoundingClientRect();
+    if(el.dataset.user){
+      const u=el.dataset.user,there=(state.onlineUsers||[]).includes(u);
+      card.innerHTML=`<div class="user-avatar"></div><div class="ec-name">${esc(displayName(u))}</div><div class="ec-sub">${esc(state.handles?.[u]?.short||'@'+u)}</div>`;
+      const av=card.firstChild;av.classList.toggle('there',there);setAvatarFallback(av,u);applyUserAvatar(av,u);
+      // (One that's split over two lines: the half you're on.)
+      r=[...el.getClientRects()].find(b=>at.y>=b.top-2&&at.y<=b.bottom+2)||r;
+      return place(r);
+    }
     const isReaction=el.classList.contains('reaction');
     const img=isReaction?el.querySelector('img.emoji'):el;
     if(!img)return;
@@ -14689,8 +14671,11 @@ function initEmojiCard(){
     }
     const src=cid?customSrc(cid):img.getAttribute('src');
     card.innerHTML=`<img src="${esc(src)}" alt=""><div class="ec-name">${esc(name)}</div>${sub?`<div class="ec-sub">${esc(sub)}</div>`:''}`;
+    place(r);
+  };
+  const place=r=>{
     // Above the emoji (below if there's no room), screen px → CSS px for zoom.
-    const z=uiScale(),r=el.getBoundingClientRect();
+    const z=uiScale();
     card.style.left='0px';card.style.top='0px';card.classList.add('on');
     const w=card.offsetWidth*z,h=card.offsetHeight*z,m=8;
     let x=r.left+r.width/2-w/2,y=r.top-h-8;
@@ -14706,7 +14691,7 @@ function initEmojiCard(){
     if(!el)return;
     // Keep the plain tooltip from showing on top of the card.
     if(el.title){el.dataset.tip=el.title;el.removeAttribute('title');}
-    cur=el;timer=setTimeout(()=>{if(cur===el&&el.isConnected)show(el);},250);
+    cur=el;const at={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{if(cur===el&&el.isConnected)show(el,at);},250);
   });
   document.addEventListener('scroll',hide,true);
   document.addEventListener('mousedown',hide,true);
