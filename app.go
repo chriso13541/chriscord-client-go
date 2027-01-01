@@ -1393,7 +1393,7 @@ type serverMsg struct {
 	Height        int                 `json:"height"` // voice_screen_low: the smaller version wanted (0: none)
 	Viewers       []string            `json:"viewers"` // voice_screen_viewers: who's watching your screen
 	FPS           int                 `json:"fps"`
-	Keys          map[string]string   `json:"keys"` // voice_state: each person in a call's public key (username → key)
+	Keys          map[string]string   `json:"keys"` // voice_state: each person in a call's public key (username → key); users: every member's (handle.go)
 }
 
 // VoiceStatusEntry is one participant's mute/deafen status, as sent in a
@@ -1408,7 +1408,7 @@ type historyEvent struct {
 	BoardID  string        `json:"board_id"`
 	Messages []ChatMessage `json:"messages"`
 }
-type usersEvent  struct { Online []string `json:"online"`; Statuses map[string]string `json:"statuses"`; All []string `json:"all"`; Owner string `json:"owner"`; Nicknames map[string]string `json:"nicknames"`; GlobalNicknames map[string]string `json:"global_nicknames"`; Activities map[string]Activity `json:"activities"`; Custom map[string]CustomStatusView `json:"custom"`; Sharing map[string]string `json:"sharing"`; Bots map[string]BotTag `json:"bots"`; Mobile []string `json:"mobile,omitempty"` }
+type usersEvent  struct { Online []string `json:"online"`; Statuses map[string]string `json:"statuses"`; All []string `json:"all"`; Owner string `json:"owner"`; Nicknames map[string]string `json:"nicknames"`; GlobalNicknames map[string]string `json:"global_nicknames"`; Activities map[string]Activity `json:"activities"`; Custom map[string]CustomStatusView `json:"custom"`; Sharing map[string]string `json:"sharing"`; Bots map[string]BotTag `json:"bots"`; Mobile []string `json:"mobile,omitempty"`; Handles map[string]Handle `json:"handles"` }
 // Activity is what someone's playing (users messages): the game and since when.
 type Activity struct { Name string `json:"name"`; Since string `json:"since"` }
 type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"`; Left bool `json:"left"`; Denied bool `json:"denied"` }
@@ -1649,7 +1649,7 @@ func (a *App) handleMessage(raw []byte) {
 				a.presenceUsers(msg)
 				break
 			}
-			runtime.EventsEmit(a.ctx, "chat:users", usersEvent{Online: msg.Online, Statuses: msg.Presence, All: msg.All, Owner: msg.Owner, Nicknames: msg.Nicknames, GlobalNicknames: msg.GlobalNicknames, Activities: msg.Activities, Bots: msg.Bots})
+			runtime.EventsEmit(a.ctx, "chat:users", usersEvent{Online: msg.Online, Statuses: msg.Presence, All: msg.All, Owner: msg.Owner, Nicknames: msg.Nicknames, GlobalNicknames: msg.GlobalNicknames, Activities: msg.Activities, Bots: msg.Bots, Handles: a.handles(msg.Keys)})
 		case "voice_removed":
 			if away { break }
 			// No longer allowed in the voice channel we were in (a role or

@@ -1511,6 +1511,9 @@ body.call-mode #video-stage .vs-resize, body.call-mode #video-stage .vs-collapse
 .pc-name { font-size:1.25rem; font-weight:800; color:var(--text-strong); word-break:break-word; }
 .pc-since { font-size:.75rem; color:var(--text-muted); margin-top:2px; }
 .pc-username { font-size:.85rem; color:var(--text); margin-top:1px; word-break:break-word; }
+.pc-handle { display:flex; align-items:center; gap:5px; max-width:100%; padding:0; border:none; background:none; font:inherit; font-size:.85rem; text-align:left; cursor:pointer; }
+.pc-handle .ic { width:13px; height:13px; flex-shrink:0; color:var(--text-muted); opacity:0; }
+.pc-handle:hover .ic, .pc-handle:focus-visible .ic { opacity:1; }
 .pc-nick-view { display:flex; align-items:center; gap:6px; font-size:.85rem; }
 .pc-nick-val { flex:1; min-width:0; word-break:break-word; }
 .pc-nick-val.empty { color:var(--text-muted); font-style:italic; }
@@ -2948,7 +2951,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <div id="profile-editor-fields">
           <label class="settings-label" for="profile-nickname">Display Name</label>
           <input type="text" id="profile-nickname" maxlength="32" autocomplete="off" spellcheck="false">
-          <p class="settings-hint" id="profile-nickname-hint" style="margin-top:8px">Shown instead of your username on every server you join. To use a different name on one server, click your own name there and set a server nickname.</p>
+          <p class="settings-hint" id="profile-nickname-hint" style="margin-top:8px">Shown instead of your name on every server you join. To use a different name on one server, click your own name there and set a server nickname.</p>
 
           <hr class="profile-divider">
           <label class="settings-label">Profile Picture</label>
@@ -8001,6 +8004,7 @@ function renderMembers(payload){
   state.customStatuses=payload?.custom||{};
   state.sharing=payload?.sharing||{};
   if(payload&&'nicknames' in payload){state.nicknames=payload.nicknames||{};state.globalNicknames=payload.global_nicknames||{};}
+  state.handles=payload?.handles||{};
   if(payload&&'owner' in payload)state.serverOwner=payload.owner||'';
   state.bots=payload?.bots||{};
   const onlineSet=new Set(online),offline=all.filter(u=>!onlineSet.has(u));
@@ -11589,6 +11593,16 @@ function playingHTML(user){
   const dur=isNaN(mins)?'':mins<1?'Just started':mins<60?`For ${mins} minute${mins===1?'':'s'}`:`For ${Math.floor(mins/60)} hour${Math.floor(mins/60)===1?'':'s'}${mins%60?` ${mins%60} min`:''}`;
   return `<div class="pc-playing">${icon('sports_esports')}<div><div class="pc-label" style="margin:0">Playing</div><div class="pc-playing-name">${esc(a.name)}</div>${dur?`<div class="pc-playing-time">${dur}</div>`:''}</div></div>`;
 }
+// Someone's username: @name..the end of their key (handle.go). Clicking it
+// copies all of it. '' from a server that doesn't say people's keys.
+function handleHTML(user){
+  const h=state.handles?.[user];
+  return h?`<button class="pc-username pc-handle" type="button" data-full="${esc(h.full)}" title="Their username: their name and the end of their key, which nobody else has. Click to copy the whole of it">${esc(h.short)}${icon('content_copy')}</button>`:'';
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest?.('.pc-handle');if(!b)return;
+  e.stopPropagation();await copyText(b.dataset.full);toast('Copied the full username');
+},true);
 function buildProfileCard(p){
   const shown=p.shownName??displayName(p.username);
   // Your own card, opened in a server: you can set your nickname for it here.
@@ -11601,7 +11615,7 @@ function buildProfileCard(p){
     <div class="pc-avatar-wrap"><div class="pc-avatar"></div><div class="pc-status${(p.presence||'')==='mobile'?' is-mobile':''}" ${p.own?'data-presence-user-self':`data-presence-user="${esc(p.username)}"`}>${presenceBadge(p.presence||(p.online?'online':'offline'))}</div></div>
     <div class="pc-body">
       <div class="pc-name"${p.shownName==null?` data-dn="${esc(p.username)}"`:''}>${esc(shown)}</div>${isBot(p.username)&&!p.own?'<div class="pc-username">'+botTag(p.username)+'</div>':''}
-      ${shown!==p.username?`<div class="pc-username">${esc(p.username)}</div>`:''}
+      ${p.imported?'':handleHTML(p.username)||(shown!==p.username?`<div class="pc-username">${esc(p.username)}</div>`:'')}
       ${p.memberSince?`<div class="pc-since">Member since ${esc(formatMemberSince(p.memberSince))}</div>`:''}
       ${(state.onlineUsers||[]).includes(p.username)&&state.customStatuses?.[p.username]&&(state.customStatuses[p.username].text||state.customStatuses[p.username].emoji)?`<div class="pc-custom">${customStatusHTML(state.customStatuses[p.username])}</div>`:''}
       ${playingHTML(p.username)}
@@ -11611,7 +11625,7 @@ function buildProfileCard(p){
         <div class="pc-nick-view"><span class="pc-nick-val${serverNick?'':' empty'}" data-nick-of="${esc(p.username)}">${esc(serverNick||'None')}</span><button class="pc-nick-edit" type="button" title="Change your nickname on this server">${icon('edit')}</button></div>
         <form class="pc-nick-form hidden"><input type="text" maxlength="${NICK_MAX}" autocomplete="off" spellcheck="false" placeholder="${esc(p.globalNick||p.username)}">
           <div class="pc-nick-btns"><button type="button" class="pc-nick-cancel">Cancel</button><button type="submit" class="pc-nick-save">Save</button></div>
-          <div class="pc-nick-hint">Only on this server. Leave it blank to use ${p.globalNick?'your display name':'your username'} here.</div></form></div>`:''}
+          <div class="pc-nick-hint">Only on this server. Leave it blank to use ${p.globalNick?'your display name':'your name'} here.</div></form></div>`:''}
       ${p.own&&p.editButton!==false?`<div class="pc-status-menu"></div><button class="pc-edit">${icon('settings')}Edit Profile</button><button class="pc-edit pc-logout">${icon('logout')}Switch account</button>`:''}
     </div>`;
   // Their actual status right away (phone, away, typing…), not just

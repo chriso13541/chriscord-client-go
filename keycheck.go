@@ -398,13 +398,7 @@ func saveDirNames(names map[string]string) {
 
 // pinnedIdentity is the key remembered for user on domain, or "".
 func pinnedIdentity(domain, user string) string {
-	pinsMu.Lock()
-	defer pinsMu.Unlock()
-	pins := map[string]map[string]string{}
-	if data, err := os.ReadFile(filepath.Join(chriscordConfigDir(), e2eePinsFile)); err == nil {
-		json.Unmarshal(data, &pins)
-	}
-	return pins[domain][user]
+	return pinnedIdentities(domain)[user] // (handle.go)
 }
 
 // ── For the profile card ───────────────────────────────────────────────────

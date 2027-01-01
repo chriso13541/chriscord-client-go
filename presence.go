@@ -444,7 +444,7 @@ func (a *App) emitUsers() {
 		presenceState.mu.Unlock()
 		return
 	}
-	ev := usersEvent{All: m.All, Owner: m.Owner, Nicknames: m.Nicknames, GlobalNicknames: m.GlobalNicknames, Bots: m.Bots,
+	ev := usersEvent{All: m.All, Owner: m.Owner, Nicknames: m.Nicknames, GlobalNicknames: m.GlobalNicknames, Bots: m.Bots, Handles: a.handles(m.Keys),
 		Statuses: map[string]string{}, Activities: map[string]Activity{}, Custom: map[string]CustomStatusView{}, Sharing: map[string]string{},
 		Mobile: []string{}}
 	waiting := false
