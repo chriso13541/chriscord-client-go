@@ -351,36 +351,84 @@ body.no-react .msg-react-btn, body.no-react .reaction.add { display:none !import
 .owner-crown { display:inline-flex; color:var(--yellow); flex-shrink:0; }
 /* BOTS: the tag by a bot's name, Settings > Bots, the server's bots window */
 .bot-tag.plugin { background:#3ba55d; }
-/* The signed member list (see SIGNED MEMBER LIST in the script). */
-.roster-modal { width:640px; }
-.rl-p { font-size:.88rem; color:var(--text); line-height:1.5; margin:0 0 12px; }
-.rl-muted { color:var(--text-muted); }
-.rl-sub { font-size:.78rem; color:var(--text-muted); line-height:1.4; }
-.rl-bad { color:var(--red-light); }
-.rl-status, .rl-warn { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:8px; font-size:.86rem; line-height:1.45; margin-bottom:6px; }
-.rl-status { background:rgba(67,181,129,.1); border:1px solid rgba(67,181,129,.35); }
-.rl-status > .ic { color:var(--green); width:22px; height:22px; flex-shrink:0; }
-.rl-warn { background:rgba(240,71,71,.1); border:1px solid rgba(240,71,71,.4); margin-bottom:12px; }
-.rl-warn > .ic { color:var(--red-light); width:22px; height:22px; flex-shrink:0; }
-.rl-item { background:var(--bg-mid); border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:8px; }
-.rl-what { font-size:.88rem; color:var(--text-strong); margin-bottom:3px; overflow-wrap:anywhere; }
-.rl-members, .rl-history { border:1px solid var(--border); border-radius:8px; max-height:240px; overflow-y:auto; }
-.rl-member, .rl-hist { display:flex; align-items:center; gap:8px; padding:7px 12px; border-bottom:1px solid var(--border); font-size:.86rem; flex-wrap:wrap; }
-.rl-member:last-child, .rl-hist:last-child { border-bottom:none; }
-.rl-hist { justify-content:space-between; }
-.rl-name { color:var(--text-strong); }
-.rl-badge { display:inline-flex; align-items:center; gap:3px; font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; color:var(--text-muted); background:var(--bg-light); border-radius:3px; padding:1px 5px; }
-.rl-badge .ic { width:12px; height:12px; color:var(--yellow); }
-.rl-boards { flex-basis:100%; }
-.rl-acts { margin-left:auto; display:flex; gap:6px; }
-.rl-mini { background:var(--bg-light); border:none; color:var(--text); font-size:.75rem; padding:3px 8px; border-radius:4px; cursor:pointer; }
-.rl-mini:hover { filter:brightness(1.2); } .rl-mini.danger { color:var(--red-light); }
-.rl-mini:disabled { opacity:.5; }
-.rl-mini-check { margin-left:auto; font-size:.78rem; color:var(--text-muted); display:flex; align-items:center; gap:5px; cursor:pointer; }
-.rl-row { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:.86rem; margin-bottom:8px; }
-.rl-row label { display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--text); }
-.rl-num { width:56px; padding:3px 6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-darkest); color:var(--text-strong); font:inherit; }
-.roster-modal .settings-label { margin-top:18px; }
+/* The signed member list (see SIGNED MEMBER LIST in the script). The same
+   window as the Rust client's (src/ui/list.rs): change them together. */
+.roster-modal { width:680px; max-width:calc(100% - 40px); padding:0; display:flex; flex-direction:column; max-height:calc(100vh - var(--titlebar-h, 0px) - 48px); overflow:hidden; position:relative; }
+.roster-modal.tall { height:620px; }
+.roster-modal h2 { margin:0; padding:24px 30px 0; flex-shrink:0; }
+.roster-modal .modal-x { position:absolute; top:20px; right:18px; margin:0; float:none; }
+.rl-top { padding:14px 30px 0; border-bottom:1px solid var(--border); flex-shrink:0; }
+.rl-on { display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--text-muted); }
+.rl-on > .ic { width:18px; height:18px; color:var(--green); flex-shrink:0; }
+.rl-on > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rl-code { display:inline-flex; align-items:center; gap:8px; height:26px; padding:0 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg-mid); color:var(--text); font:inherit; font-size:.8rem; font-weight:600; cursor:pointer; flex-shrink:0; }
+.rl-code:hover { background:var(--bg-light); }
+.rl-code .ic { width:14px; height:14px; color:var(--text-muted); }
+.rl-code.done .ic { color:var(--green); }
+.rl-tabs { display:flex; gap:26px; margin-top:12px; }
+.rl-tab { position:relative; display:flex; align-items:center; gap:7px; height:37px; padding:0; border:none; background:none; color:var(--text-muted); font:inherit; font-size:.9rem; font-weight:600; cursor:pointer; }
+.rl-tab:hover { color:var(--text); }
+.rl-tab.on { color:var(--text-strong); }
+.rl-tab.on::after { content:''; position:absolute; left:0; right:0; bottom:0; height:3px; border-radius:2px; background:var(--accent); }
+.rl-n { height:18px; line-height:18px; padding:0 6.5px; border-radius:9px; background:var(--bg-light); color:var(--text); font-size:.72rem; font-weight:700; }
+.rl-n.todo { background:var(--yellow); color:#1a1d27; }
+#rl-body { flex:1; min-height:0; overflow-y:auto; padding:18px 30px 24px; }
+.rl-foot { display:flex; justify-content:flex-end; gap:8px; padding:17px 30px; border-top:1px solid var(--border); flex-shrink:0; }
+.rl-p { font-size:.86rem !important; color:var(--text) !important; line-height:1.5; margin:0 0 14px !important; }
+.rl-sub { font-size:.8rem; color:var(--text-muted); line-height:1.45; overflow-wrap:anywhere; }
+.rl-bad { color:var(--red); }
+.rl-h { font-size:.78rem; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); margin:22px 0 9px; }
+#rl-body > .rl-h:first-child { margin-top:0; }
+.rl-big { font-size:1.06rem; color:var(--text-strong); margin-bottom:4px; }
+.rl-warn { display:flex; gap:11px; padding:11px 14px; border-radius:8px; font-size:.85rem; line-height:1.5; color:var(--text); background:rgba(240,71,71,.12); border:1px solid rgba(240,71,71,.5); margin-bottom:16px; }
+.rl-warn > .ic { color:var(--red); width:18px; height:18px; flex-shrink:0; margin-top:1px; }
+.rl-warn.soft { background:rgba(250,166,26,.12); border-color:rgba(250,166,26,.5); }
+.rl-warn.soft > .ic { color:var(--yellow); }
+.rl-card { display:flex; align-items:center; gap:13px; min-height:62px; box-sizing:border-box; padding:12px 13px; margin-bottom:8px; border-radius:8px; border:1px solid var(--border); background:var(--bg-mid); }
+.rl-pic { width:36px; height:36px; border-radius:50%; flex-shrink:0; align-self:flex-start; display:flex; align-items:center; justify-content:center; background-color:var(--bg-light); background-size:cover; background-position:center; color:#fff; font-size:1rem; font-weight:700; }
+.rl-pic .ic { width:18px; height:18px; color:var(--text); }
+.rl-box .rl-pic { width:32px; height:32px; font-size:.88rem; align-self:center; }
+.rl-box .rl-pic .ic { width:16px; height:16px; }
+.rl-text { flex:1; min-width:0; }
+.rl-what { font-size:.9rem; font-weight:600; line-height:20px; color:var(--text-strong); overflow-wrap:anywhere; }
+.rl-what small { font-weight:400; font-size:.78rem; color:var(--text-muted); margin-left:6px; }
+.rl-what .ic { width:14px; height:14px; color:var(--yellow); vertical-align:-2px; margin-left:6px; }
+.rl-does { display:flex; gap:8px; flex-shrink:0; }
+.rl-btn { height:30px; padding:0 13px; border-radius:6px; border:1px solid var(--border); background:var(--bg-dark); color:var(--text); font:inherit; font-size:.81rem; font-weight:600; white-space:nowrap; cursor:pointer; }
+.rl-btn:hover:not(:disabled) { background:var(--bg-light); }
+.rl-btn.yes { background:var(--green); border-color:var(--green); color:#fff; }
+.rl-btn.main { background:var(--accent); border-color:var(--accent); color:#fff; }
+.rl-btn.yes:hover:not(:disabled), .rl-btn.main:hover:not(:disabled) { filter:brightness(1.12); }
+.rl-btn.yes:hover:not(:disabled) { background:var(--green); } .rl-btn.main:hover:not(:disabled) { background:var(--accent); }
+.rl-btn.no { color:var(--red); border-color:rgba(240,71,71,.55); }
+.rl-btn.no:hover:not(:disabled) { background:rgba(240,71,71,.18); }
+.rl-btn:disabled { opacity:.5; cursor:default; }
+.rl-box { border:1px solid var(--border); border-radius:8px; background:var(--bg-mid); }
+.rl-row { display:flex; align-items:center; gap:12px; min-height:54px; box-sizing:border-box; padding:7px 13px; }
+.rl-row + .rl-row { border-top:1px solid var(--border); }
+.rl-row .rl-what, .rl-row .rl-sub { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rl-check { display:flex; align-items:center; gap:10px; width:fit-content; margin:0 0 7px; font-size:.88rem; line-height:19px; color:var(--text); cursor:pointer; }
+.rl-check input { appearance:none; -webkit-appearance:none; width:16px; height:16px; margin:0; flex-shrink:0; box-sizing:border-box; border:1.5px solid var(--text-muted); border-radius:50%; background:var(--bg-mid) center/100% no-repeat; cursor:pointer; }
+.rl-check input[type=checkbox] { border-radius:3px; }
+.rl-check:hover input { border-color:var(--text); }
+.rl-check input:checked { border-color:var(--accent); background-color:var(--accent); background-image:radial-gradient(circle, #fff 0 3px, transparent 3.5px); }
+.rl-check input[type=checkbox]:checked { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960' fill='white'%3E%3Cpath d='M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z'/%3E%3C/svg%3E"); }
+.rl-row .rl-check, .rl-owner { width:150px; margin:0; flex-shrink:0; white-space:nowrap; }
+.rl-step { width:24px; height:23px; padding:0; margin:-2px 0; border-radius:5px; border:1px solid var(--border); background:var(--bg-mid); color:var(--text); font:inherit; font-weight:700; line-height:1; cursor:pointer; }
+.rl-step:hover { background:var(--bg-light); }
+.rl-step + .rl-step { margin-left:-6px; }
+.rl-none { display:flex; flex-direction:column; align-items:center; gap:8px; padding:110px 0; color:var(--text-muted); font-size:.85rem; }
+.rl-none.less { padding:36px 0 44px; }
+.rl-none .ic { width:40px; height:40px; color:var(--green); }
+.rl-none b { font-size:1rem; font-weight:600; color:var(--text-strong); }
+.rl-fold { display:flex; align-items:center; gap:4px; padding:4px 0; margin:0 0 6px -4px; border:none; background:none; cursor:pointer; font:inherit; font-size:.78rem; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); }
+.rl-fold:hover { color:var(--text); }
+.rl-fold .ic { width:16px; height:16px; }
+.rl-ask .modal { width:420px; }
+.rl-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.rl-chip { height:30px; padding:0 8px; border-radius:6px; border:1px solid var(--border); background:var(--bg-mid); color:var(--text); font:inherit; font-size:.81rem; font-weight:600; cursor:pointer; }
+.rl-chip:hover { background:var(--bg-light); }
+.rl-chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
 #server-info-btn.has-badge { position:relative; }
 #server-info-btn.has-badge::after { content:''; position:absolute; right:0; top:0; width:7px; height:7px; border-radius:50%; background:var(--red); box-shadow:0 0 0 2px var(--bg-dark); }
 .sip-wait { font-size:.78rem; color:var(--yellow); margin-top:6px; line-height:1.4; }
@@ -491,11 +539,12 @@ img.plug-ico { border-radius:4px; }
 #chan-readers { display:inline-flex; align-items:center; gap:4px; margin-left:10px; padding:1px 8px; border-radius:10px; background:var(--bg-mid); color:var(--text-muted); font-size:.72rem; white-space:nowrap; cursor:default; }
 #chan-readers .ic { width:13px; height:13px; }
 #chan-readers.hidden { display:none; }
-/* Member list changes waiting for you (managers and approvers). */
-#roster-pending { display:inline-flex; align-items:center; gap:5px; margin-left:8px; padding:3px 10px; border-radius:12px; border:1px solid color-mix(in srgb, var(--yellow,#e0b04c) 60%, transparent); background:color-mix(in srgb, var(--yellow,#e0b04c) 16%, transparent); color:var(--yellow,#e0b04c); font:inherit; font-size:.75rem; font-weight:700; white-space:nowrap; cursor:pointer; }
-#roster-pending:hover { background:color-mix(in srgb, var(--yellow,#e0b04c) 26%, transparent); }
-#roster-pending .ic { width:14px; height:14px; }
-#roster-pending.hidden { display:none; }
+/* What there is to do about the member list: a bar over the chat, as in the
+   Rust client (ui/list.rs, list_strip). */
+#roster-pending { display:flex; align-items:center; gap:8px; width:100%; min-height:30px; padding:6px 16px; border:none; background:color-mix(in srgb, var(--yellow) 14%, var(--bg-darkest)); color:var(--yellow); font:inherit; font-size:.82rem; font-weight:600; line-height:18px; text-align:left; cursor:pointer; flex-shrink:0; }
+#roster-pending:hover { background:color-mix(in srgb, var(--yellow) 21%, var(--bg-darkest)); }
+#roster-pending .ic { width:16px; height:16px; flex-shrink:0; }
+#roster-pending.hidden, #main-column.waiting > #roster-pending, body.call-mode #roster-pending { display:none; }
 #plug-reply, .pp-reply { margin:0 16px 8px; background:var(--bg-mid); border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:6px; padding:8px 10px; font-size:.85rem; }
 .pp-reply { margin:0 14px 12px; background:var(--bg-dark); }
 #plug-reply.error, .pp-reply.error { border-left-color:var(--red); }
@@ -2799,7 +2848,6 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
     <div id="chat-header">
       <span class="no-board" id="board-title-placeholder">Select a board to start chatting</span>
       <span id="chan-readers" class="hidden"></span>
-      <button id="roster-pending" class="hidden" type="button"></button>
       <span class="board-title call-title" id="call-mode-title"></span>
       <button id="call-mode-btn" class="hidden" type="button" title="Switch to the call view"><svg class="ic" aria-hidden="true"><use href="#ic-grid_view"/></svg><span>Call</span></button>
       <button id="mute-mentions-btn" class="header-icon-btn" title="Mute @mention sounds on this server" disabled><svg class="ic" aria-hidden="true"><use href="#ic-notifications"/></svg></button>
@@ -2814,6 +2862,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
         <button id="msg-search-btn" title="Search"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg></button>
       </div>
     </div>
+    <button id="roster-pending" class="hidden" type="button"></button>
     <div id="content-row">
       <div id="chat-main">
         <div id="drop-overlay" class="hidden"><svg class="ic" aria-hidden="true"><use href="#ic-folder_open"/></svg> Drop files to attach</div>
@@ -5783,19 +5832,21 @@ let invite=null,inviteTimer=null; // the current link for this server: {domain, 
 function makeSignedInvite(){
   closeServerInfo();
   const ov=document.createElement('div');ov.className='modal-overlay';
-  ov.innerHTML=`<div class="modal"><h2>Signed invite</h2>
-    <p style="color:var(--text-muted);margin:0 0 6px;font-size:.88rem">Whoever uses the link gets onto this server’s signed member list, with the channels everyone can read. It needs ${esc(rosterApprovalText(rosterPolicyCache))}.</p>
-    <div class="si-row"><label>Uses<select id="si-uses"><option value="1">1 person</option><option value="5">5 people</option><option value="10">10 people</option><option value="25">25 people</option><option value="0">No limit</option></select></label>
-      <label>Works for<select id="si-time"><option value="60">1 hour</option><option value="1440" selected>1 day</option><option value="10080">7 days</option></select></label></div>
+  const chips=(id,all,now)=>`<div class="rl-chips" id="${id}">${all.map(([v,t])=>`<button class="rl-chip${v===now?' on':''}" type="button" data-v="${v}">${t}</button>`).join('')}</div>`;
+  ov.innerHTML=`<div class="modal" style="width:460px"><h2>Invite people to ${esc(state.serverName)}</h2>
     <div class="error-msg hidden" id="si-err"></div>
-    <div class="modal-actions"><button class="btn btn-ghost" id="si-no">Cancel</button><button class="btn btn-primary" id="si-go">${icon('person_add')}Create link</button></div></div>`;
+    <p class="rl-p" style="color:var(--text-muted) !important">Whoever uses the link gets onto this server’s signed member list, with the channels everyone can read. It needs ${esc(rosterApprovalText(rosterPolicyCache))}.</p>
+    <div class="rl-h">How many people</div>${chips('si-uses',[[1,'1 person'],[5,'5 people'],[10,'10 people'],[25,'25 people'],[0,'No limit']],1)}
+    <div class="rl-h">Works for</div>${chips('si-time',[[60,'1 hour'],[1440,'1 day'],[10080,'7 days']],1440)}
+    <div class="modal-actions"><button class="btn btn-ghost" id="si-no">Cancel</button><button class="btn btn-primary" id="si-go">Create link</button></div></div>`;
+  ov.querySelectorAll('.rl-chip').forEach(b=>b.onclick=()=>{b.parentElement.querySelectorAll('.rl-chip').forEach(x=>x.classList.toggle('on',x===b));});
   document.body.appendChild(ov);
   const close=()=>ov.remove();
   ov.querySelector('#si-no').onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
   ov.querySelector('#si-go').onclick=async e=>{
     const b=e.currentTarget;b.disabled=true;
     try{
-      const minutes=+ov.querySelector('#si-time').value,uses=+ov.querySelector('#si-uses').value;
+      const minutes=+ov.querySelector('#si-time .on').dataset.v,uses=+ov.querySelector('#si-uses .on').dataset.v;
       const r=await window.go.main.App.CreateInviteFor(minutes);
       const ri=await window.go.main.App.RosterNewInvite(uses,Math.floor(Date.parse(r.expires_at)/1000),[]);
       const fp=await window.go.main.App.ServerCertFingerprint();
@@ -5890,7 +5941,7 @@ function renderServerInfo(){
     ${canManageServer()?`<div class="sip-label" style="margin-top:12px">Settings</div><button class="btn btn-ghost sip-bots-btn" id="sip-settings" type="button">${icon('settings')}Server Settings</button>`:''}
     ${state.waiting?'':can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
     <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button>`}</div>`:''}
-    ${state.waiting?'':`<div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
+    ${state.waiting?'':`<div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}Member list${rosterLastState==='replaced'?' — needs checking':rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
     <button class="btn btn-ghost sip-bots-btn" id="sip-departed" type="button" style="margin-top:6px">${icon('person_remove')}Who\u2019s left</button>`}
     ${!state.waiting&&botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}
     <div class="sip-leave">${state.serverOwner&&state.serverOwner===state.username
@@ -6361,6 +6412,7 @@ function handleKicked(e){
   if(state.callAway)doConnect(state.callAway.domain,'').catch(()=>goBack().catch(()=>{}));
   else goBack().catch(()=>{});
   const why=e?.reason?` Reason: ${e.reason}`:'';
+  if(e?.denied){toast(`Your request to join ${name} was turned down.`,true);return;}
   toast(e?.banned?`You were banned from ${name}.${why}`:`You were kicked from ${name}.${why}`,true);
 }
 
@@ -17141,8 +17193,7 @@ let rosterModal=null,rosterView=null,rosterLastState='',rosterForksSeen=new Set(
 function rosterApprovalText(p){
   if(!p)return '';
   const who=p.approvers==='owner'?'the owner':'the owner and member managers';
-  const n=p.need==='majority'?'a majority':p.need==='n'?`${p.n}`:'1';
-  return `${n} approval${n==='1'?'':'s'} from ${who}`;
+  return p.need==='majority'?`approval from a majority of ${who}`:p.need==='n'&&p.n>1?`${p.n} approvals from ${who}`:`1 approval from ${who}`;
 }
 function rosterCode(h){return h?`${h.slice(0,4)}-${h.slice(4,8)}-${h.slice(8,12)}`.toUpperCase():'';}
 // A name for an identity key: the server's name for them, else the list's.
@@ -17154,8 +17205,9 @@ function rosterNamer(info,view){
 }
 function rosterBoard(id){
   const b=allBoards().find(x=>x.id===id);
-  return b?`${b.voice?'🔊 ':'#'}${b.name}`:(id==='@presence'?'everyone’s status':'a channel you can’t see');
+  return b?(b.voice?`the ${b.name} voice channel`:'#'+b.name):(id==='@presence'?'everyone’s status':'a channel you can’t see');
 }
+const capital=t=>t?t[0].toUpperCase()+t.slice(1):'';
 // One change, in words.
 function describeRosterOp(op,name){
   const chans=bs=>(bs||[]).map(rosterBoard).join(', ');
@@ -17170,13 +17222,13 @@ function describeRosterOp(op,name){
       if(op.all===false)parts.push('no longer everyone’s');
       if(op.add?.length)parts.push('let '+op.add.map(name).join(', ')+' read it');
       if(op.remove?.length)parts.push('take '+op.remove.map(name).join(', ')+' off it');
-      return `${rosterBoard(op.board)}: ${parts.join('; ')||'no change'}`;
+      return `${capital(rosterBoard(op.board))}: ${parts.join('; ')||'no change'}`;
     }
     case 'manager':return op.on?`Make ${name(op.key)} a member manager`:`${name(op.key)} stops managing members`;
     case 'policy':return `Approvals: ${rosterApprovalText(op.policy)}`;
     case 'invite':{
       const i=op.invite||{};
-      return `New invite: ${i.uses?`${i.uses} use${i.uses===1?'':'s'}`:'no limit'}${i.expires?`, until ${new Date(i.expires*1000).toLocaleString()}`:''}${i.boards?.length?`, with ${chans(i.boards)}`:''}`;
+      return `New invite: ${i.uses?`${i.uses} use${i.uses===1?'':'s'}`:'no limit'}${i.expires?`, until ${rosterDay(i.expires)}`:''}${i.boards?.length?`, with ${chans(i.boards)}`:''}`;
     }
     case 'uninvite':return 'Revoke an invite';
     case 'owner':return `Hand the server to ${name(op.key)}`;
@@ -17217,7 +17269,7 @@ function rosterDifferences(info,view){
     if(!a){
       const everyone=view.members.filter(m=>m.kind==='member').every(m=>keys.includes(m.key));
       const readers=(everyone?keys.filter(k=>view.members.find(m=>m.key===k)?.kind!=='member'):keys).filter(k=>!isPlugin(k));
-      out.push({text:`${rosterBoard(b)} isn’t on the list yet, so nobody can send in it`,op:{op:'access',board:b,all:everyone,add:readers.filter(k=>members.has(k))}});
+      out.push({text:`${capital(rosterBoard(b))} isn’t on the list yet, so nobody can ${allBoards().find(x=>x.id===b)?.voice?'talk':'send'} in it`,op:{op:'access',board:b,all:everyone,add:readers.filter(k=>members.has(k))}});
       continue;
     }
     const add=keys.filter(k=>members.has(k)&&!reads(k,b)&&!isPlugin(k));
@@ -17227,149 +17279,215 @@ function rosterDifferences(info,view){
   }
   return out;
 }
+// What denying a disagreement is remembered by (the Rust client's diff_id:
+// both keep the same file).
+function rosterDiffID(op){
+  if(!op.board)return `${op.op}:${op.key||''}`;
+  const s=v=>(v||[]).slice().sort().join(',');
+  return `${op.op}:${op.board}:${op.all===true?'all':op.all===false?'some':''}:+${s(op.add)}:-${s(op.remove)}`;
+}
+const rosterOp=p=>{try{return (typeof p.op==='string'?JSON.parse(p.op):p.op)||{};}catch{return {};}};
+// The disagreements to show: not ones already proposed (they're waiting for
+// approval), and the ones this account said no to apart.
+async function rosterAsking(info,view){
+  const open=(info.proposals||[]).filter(p=>!p.turned_down&&!rosterStuck(p)).map(rosterOp);
+  const all=rosterDifferences(info,view).filter(d=>!open.some(o=>o.op===d.op.op&&(o.key||'')===(d.op.key||'')&&(o.board||'')===(d.op.board||'')));
+  const no=new Set(await window.go.main.App.RosterDenied().catch(()=>[])||[]);
+  for(const d of all){d.id=rosterDiffID(d.op);d.person=d.op.op==='add'&&d.op.kind==='member';}
+  const denied=d=>!d.gonePlugin&&!d.person&&no.has(d.id);
+  return {diffs:all.filter(d=>!denied(d)),denied:all.filter(denied)};
+}
+const ROSTER_ICONS={add:'person_add',join:'person_add',remove:'person_remove',access:'tag',policy:'tune',invite:'link',uninvite:'block',owner:'crown',manager:'group'};
+const rosterIcon=op=>`<div class="rl-pic">${icon(ROSTER_ICONS[op]||'verified_user')}</div>`;
+const rosterFace=n=>`<div class="rl-pic" data-pfp-user="${esc(n)}" data-face="${esc(n)}" style="background-color:${avatarColour(n)}">${esc((n||'?')[0].toUpperCase())}</div>`;
+const rosterTag=kind=>kind&&kind!=='member'?`<span class="bot-tag">${esc(kind.toUpperCase())}</span>`:'';
+// A question before something serious: true if they said yes.
+function rosterAsk(title,text,go,danger=true){
+  return new Promise(done=>{
+    const ov=document.createElement('div');ov.className='modal-overlay rl-ask';ov.style.zIndex=130;
+    ov.innerHTML=`<div class="modal"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="modal-actions"><button class="btn btn-ghost" data-no>Cancel</button><button class="btn ${danger?'btn-danger':'btn-primary'}" data-yes>${esc(go)}</button></div></div>`;
+    const end=v=>{ov.remove();done(v);};
+    ov.querySelector('[data-no]').onclick=()=>end(false);ov.querySelector('[data-yes]').onclick=()=>end(true);
+    ov.addEventListener('mousedown',e=>{if(e.target===ov)end(false);});
+    document.body.appendChild(ov);ov.querySelector('[data-yes]').focus();
+  });
+}
+// What the server says of who sees what. Every channel's, whether or not its
+// category has been opened here: one left out would be signed for by nobody.
+async function rosterServerView(){
+  await loadAllBoards();
+  return window.go.main.App.RosterServerView(allBoards().map(b=>b.id).concat(['@presence']));
+}
+let rosterShown='',rosterTab='requests',rosterDeniedOpen=false,rosterRule=null,rosterStarting=false;
 async function openRosterModal(){
   closeServerInfo();
   if(!rosterModal){
     const ov=document.createElement('div');ov.className='modal-overlay';
-    ov.innerHTML=`<div class="modal bots-modal roster-modal"><button class="modal-x" type="button" title="Close">${icon('close')}</button><h2>Member list</h2><div id="rl-body"><span class="spinner"></span></div></div>`;
+    ov.innerHTML=`<div class="modal roster-modal"><h2>Member list</h2><button class="modal-x" type="button" title="Close">${icon('close')}</button><div class="rl-top hidden"></div><div id="rl-body"><p class="rl-p">Checking this server’s member list…</p></div><div class="rl-foot hidden"></div></div>`;
     document.body.appendChild(ov);
     ov.querySelector('.modal-x').addEventListener('click',closeRosterModal);
     ov.addEventListener('mousedown',e=>{if(e.target===ov)closeRosterModal();});
     rosterModal=ov;
   }
+  rosterTab='';rosterDeniedOpen=false;rosterRule=null;rosterStarting=false;
   await renderRosterModal(true);
 }
 function closeRosterModal(){rosterModal?.remove();rosterModal=null;}
 async function renderRosterModal(fetchView){
-  if(!rosterModal)return;
-  const body=rosterModal.querySelector('#rl-body');
+  if(!rosterModal||rosterStarting)return;
+  const box=rosterModal.querySelector('.roster-modal'),body=box.querySelector('#rl-body'),top=box.querySelector('.rl-top');
   let info;
   try{info=await window.go.main.App.RosterInfo();}catch(err){body.innerHTML=`<div class="error-msg">${esc(String(err))}</div>`;return;}
   if(fetchView||!rosterView){
-    try{rosterView=await window.go.main.App.RosterServerView(allBoards().map(b=>b.id).concat(['@presence']));}catch{rosterView={members:[],boards:{}};}
+    try{rosterView=await rosterServerView();}catch{rosterView={members:[],boards:{}};}
   }
-  if(!rosterModal)return;
   const view=rosterView,name=rosterNamer(info,view);
   const me=info.me,owner=state.serverOwner&&state.serverOwner===state.username;
   const approver=(info.approvers||[]).includes(me);
   const manager=info.owner===me||(info.members||[]).some(m=>m.key===me&&m.manager);
+  const on=info.state==='active';
+  const {diffs,denied}=on&&manager?await rosterAsking(info,view):{diffs:[],denied:[]};
+  if(!rosterModal||rosterStarting)return;
+  rosterShown=[...diffs,...denied].map(d=>d.id).sort().join();
+  const waiting=info.proposals||[];
+  if(!rosterTab)rosterTab=approver||manager||waiting.length?'requests':'members'; // (whoever has nothing to do with requests: who's on it)
+  box.querySelector('h2').textContent='Member list';
+  box.classList.toggle('tall',on);top.classList.toggle('hidden',!on);box.querySelector('.rl-foot').classList.add('hidden');
+  const btn=(t,k,what,arg='')=>`<button class="rl-btn ${k}" type="button" data-do="${what}" data-arg="${esc(arg)}">${esc(t)}</button>`;
+  const card=(pic,title,subs,does)=>`<div class="rl-card">${pic}<div class="rl-text"><div class="rl-what">${title}</div>${subs.filter(Boolean).map(s=>`<div class="rl-sub">${s}</div>`).join('')}</div>${does?`<div class="rl-does">${does}</div>`:''}</div>`;
+  const head=(t,n)=>`<div class="rl-h">${t}${n?` — ${n}`:''}</div>`;
   let html='';
-  if(info.state==='loading'){html=`<p class="rl-p">Checking this server’s member list…</p>`;}
-  else if(info.state==='replaced'){
-    html=`<div class="rl-warn">${icon('gpp_maybe')}<div><b>Nobody gets your keys here until this is sorted out.</b><br>${esc(info.problem||'')}.</div></div>
-      <p class="rl-p">If the owner started the list over on purpose (for example after losing their keys), ask them — not in this server, somewhere you know is really them — and compare its code: <b>${esc(rosterCode(info.head))||'—'}</b>.</p>
-      ${info.id?`<div class="modal-actions"><button class="btn btn-ghost" id="rl-close">Close</button><button class="btn btn-danger" id="rl-accept">Trust the new list</button></div>`:`<div class="modal-actions"><button class="btn btn-ghost" id="rl-close">Close</button></div>`}`;
-  }else if(info.state==='none'){
-    html=`<div class="rl-warn">${icon('gpp_maybe')}<div><b>Nobody’s app shares keys here yet.</b><br>${esc(info.problem||'This server doesn’t have its signed member list yet.')}</div></div>
-      <p class="rl-p">Every server needs a signed member list: the owner and the members who manage members sign every change to who can read what. The server can’t add anyone, and every app checks — so until the list exists, nobody can send or read messages, or hear anyone in a call.</p>
-      ${owner?`<button class="btn btn-primary" id="rl-start">${icon('verified_user')}Set up the signed member list…</button>`:`<p class="rl-p" style="color:var(--text-muted)">The server’s owner sets it up the next time they open the server in Chriscord.</p>`}
-      <div class="modal-actions"><button class="btn btn-ghost" id="rl-close">Close</button></div>`;
-  }else{
-    const waiting=info.proposals||[];
-    const diffs=manager?rosterDifferences(info,view):[];
-    html=`<div class="rl-status">${icon('verified_user')}<div><b>On.</b> Changes need ${esc(rosterApprovalText(info.policy))}.
-      <div class="rl-sub">List code <b>${esc(rosterCode(info.head))}</b> — everyone’s app should show the same.${info.rejected?` ${info.rejected} entr${info.rejected===1?'y':'ies'} the server stored didn’t check out and ${info.rejected===1?'was':'were'} ignored.`:''}${(info.rejected_why||[]).length?`<details class="rl-sub"><summary>Which, and why</summary>${info.rejected_why.map(w=>`<div>${esc(w)}</div>`).join('')}</details>`:''}</div>
-      <div class="rl-sub" style="margin-top:4px">${info.strict?`${icon('verified')} Quantum-safe signatures only: a change counts only signed with both keys.`:`Ed25519-only signatures from apps that haven’t signed both ways here still count.${approver&&!waiting.some(p=>{try{return (typeof p.op==='string'?JSON.parse(p.op):p.op).op==='pqonly';}catch{return false;}})?` <button class="settings-secondary-btn" id="rl-pqonly">${icon('verified')}Require quantum-safe signatures</button>`:''}`}</div></div></div>
-      ${info.forks.length?`<div class="rl-warn">${icon('gpp_maybe')}<div><b>${info.forks.map(esc).join(', ')} ${info.forks.length===1?'is':'are'} being shown a different member list.</b> Their messages were sent with a list your app has never had. The server may be showing people different lists — compare list codes with them. An app on an older version works some entries out differently too: check everyone (and each of your own devices) is up to date.</div></div>`:''}
-      <div class="settings-label">Waiting for approval</div>
-      ${waiting.length?waiting.map(p=>{
-        let op={};try{op=typeof p.op==='string'?JSON.parse(p.op):p.op;}catch{}
-        return `<div class="rl-item" data-id="${esc(p.id)}"><div class="rl-what">${esc(describeRosterOp(op,name))}${op.note?`<div class="rl-sub">“${esc(op.note)}”</div>`:''}</div>
-          <div class="rl-sub">Proposed by ${esc(name(p.by))} · ${p.approvals} of ${p.needed} approval${p.needed===1?'':'s'}${p.signers.length?` (${p.signers.map(name).map(esc).join(', ')})`:''}${(p.rejecters||[]).length?` · turned down by ${p.rejecters.map(name).map(esc).join(', ')}`:''}${p.turned_down?` · <span class="rl-bad">Turned down</span>`:rosterStuck(p)?` · <span class="rl-bad">Can’t go through: ${esc(p.problem)}</span>`:''}</div>
-          <div class="bc-actions">${approver&&!p.signed&&!p.rejected&&!p.turned_down&&!rosterStuck(p)?`<button class="settings-secondary-btn" data-act="approve">${icon('check')}Approve</button><button class="settings-secondary-btn danger" data-act="reject">${icon('block')}Reject</button>`:''}${p.mine?`<button class="settings-secondary-btn danger" data-act="withdraw">${icon('close')}Withdraw</button>`:owner&&(p.turned_down||rosterStuck(p))?`<button class="settings-secondary-btn danger" data-act="withdraw">${icon('close')}Clear away</button>`:''}</div></div>`;
-      }).join(''):'<p class="rl-p rl-muted">Nothing.</p>'}
-      ${manager?`<div class="settings-label">Where the server and the list disagree</div>
-        ${diffs.length?diffs.map((d,i)=>`<div class="rl-item"><div class="rl-what">${esc(d.text)}</div><div class="rl-sub">Proposes: ${esc(describeRosterOp(d.op,name))}</div>
-          <div class="bc-actions"><button class="settings-secondary-btn" data-diff="${i}">${icon('verified_user')}${approver?'Approve':'Propose'}</button></div></div>`).join('')
-          :'<p class="rl-p rl-muted">They agree.</p>'}`:''}
-      <div class="settings-label">Members</div>
-      <div class="rl-members">${info.members.slice().sort((a,b)=>name(a.key).localeCompare(name(b.key))).map(m=>`<div class="rl-member" data-key="${esc(m.key)}">
-        <span class="rl-name">${esc(name(m.key))}</span>${m.kind!=='member'?`<span class="bot-tag${m.kind==='plugin'?' plugin':''}">${esc(m.kind.toUpperCase())}</span>`:''}
-        ${m.owner?`<span class="rl-badge">${icon('crown')}Owner</span>`:m.manager?'<span class="rl-badge">Manager</span>':''}
-        ${m.boards.length?`<span class="rl-sub rl-boards">+ ${m.boards.map(rosterBoard).map(esc).join(', ')}</span>`:''}
-        <span class="rl-acts">${approver&&m.kind==='member'&&!m.owner?`<button class="rl-mini" data-mgr="${m.manager?0:1}">${m.manager?'Not a manager':'Make manager'}</button>`:''}
-          ${manager&&!m.owner&&m.key!==me?`<button class="rl-mini danger" data-remove>Remove</button>`:''}</span></div>`).join('')}</div>
-      <div class="settings-label">Approvals</div>
-      <div class="rl-policy">${rosterPolicyForm(info.policy,info)}</div>
-      ${approver?`<div class="bc-actions"><button class="settings-secondary-btn" id="rl-policy-go">${icon('verified_user')}Propose this setting</button></div>`:''}
-      <div class="settings-label">History</div>
-      <div class="rl-history">${info.changes.slice(-30).reverse().map(c=>{let op={};try{op=typeof c.op==='string'?JSON.parse(c.op):c.op;}catch{}
-        return `<div class="rl-hist"><span>${esc(describeRosterOp(op,name))}</span><span class="rl-sub">${op.at?new Date(op.at*1000).toLocaleDateString():''} · signed by ${c.signers.filter(k=>info.members.some(m=>m.key===k)||k===op.by).map(name).map(esc).join(', ')}${op.op==='join'?' with the invite':''}</span></div>`;}).join('')}</div>
-      <div class="modal-actions"><button class="btn btn-ghost" id="rl-close">Close</button></div>`;
+  if(info.state==='loading')html=`<p class="rl-p">Checking this server’s member list…</p>`;
+  else if(info.state==='replaced')html=`<div class="rl-warn">${icon('gpp_maybe')}<div><b>Nobody gets your keys here until this is sorted out.</b> ${esc(info.problem||'')}.</div></div>
+      <p class="rl-p">If the owner started the list over on purpose (after losing their keys, say), ask them, not in this server but somewhere you know is really them, and compare its code:</p>
+      <div class="rl-big">${esc(rosterCode(info.head))||'—'}</div>${info.id?`<div style="margin-top:12px"><button class="btn btn-danger" type="button" data-do="accept">Trust the new list…</button></div>`:''}`;
+  else if(info.state==='none')html=`<div class="rl-warn soft">${icon('gpp_maybe')}<div><b>Nobody’s app shares keys here yet.</b> ${esc(info.problem||'This server doesn’t have its signed member list yet.')}</div></div>
+      <p class="rl-p">Every server needs a signed member list: the owner and the members who manage members sign every change to who can read what. The server can’t add anyone, and every app checks. Until the list exists, nobody can send or read messages, or hear anyone in a call.</p>
+      ${owner?(/too old/.test(info.problem||'')?'':'<button class="btn btn-primary" type="button" data-do="setup">Set up the signed member list</button>'):'<div class="rl-sub">The server’s owner sets it up the next time they open the server in Chriscord.</div>'}`;
+  else{
+    const todo=rosterWaitingFor(info).length+diffs.filter(d=>!d.gonePlugin).length;
+    const tab=(id,t,n,yellow)=>`<button class="rl-tab${rosterTab===id?' on':''}" type="button" data-do="tab" data-arg="${id}">${t}${n?`<span class="rl-n${yellow?' todo':''}">${n}</span>`:''}</button>`;
+    top.innerHTML=`<div class="rl-on">${icon('verified_user')}<span>On. Changes need ${info.needed} approval${info.needed===1?'':'s'}</span><button class="rl-code" type="button" data-do="code" data-arg="${esc(rosterCode(info.head))}" title="The list’s code: everyone’s app should show the same one. Click to copy it">${esc(rosterCode(info.head))}${icon('content_copy')}</button></div>
+      <div class="rl-tabs">${tab('requests','Requests',todo||waiting.length,todo>0)}${tab('members','Members',info.members.length)}${tab('settings','Settings')}${tab('history','History')}</div>`;
+    if(info.forks.length)html+=`<div class="rl-warn">${icon('gpp_maybe')}<div><b>${info.forks.map(esc).join(', ')} ${info.forks.length===1?'is':'are'} being shown a different member list.</b> Their messages were sent with a list your app has never had. The server may be showing people different lists: compare list codes with them. An app on an older version works some entries out differently too, so check everyone is up to date.</div></div>`;
+    if(rosterTab==='requests'){
+      const both=d=>btn('Deny','no','deny',d.id)+btn(approver?'Approve':'Propose',approver?'yes':'','diff',d.id);
+      const people=diffs.filter(d=>d.op.op==='add'),other=diffs.filter(d=>d.op.op!=='add');
+      if(people.length)html+=head('Asking to join',people.length)+people.map(d=>card(rosterFace(d.op.name),esc(d.op.name)+rosterTag(d.op.kind),
+        [d.person?`Waiting to be let in · key ${esc(d.op.key.slice(0,8))}`:'Added to the server. It gets no keys until it’s approved',d.op.boards?.length?`Would be given ${esc(d.op.boards.map(rosterBoard).join(', '))}`:''],both(d))).join('');
+      if(waiting.length)html+=head('Waiting for approvals',waiting.length)+waiting.map(p=>{
+        const op=rosterOp(p),stuck=rosterStuck(p),bad=p.turned_down?'Denied':stuck?`Can’t go through: ${p.problem}`:'';
+        const can=approver&&!p.signed&&!p.rejected&&!p.turned_down&&!stuck,clear=owner&&!p.mine&&(p.turned_down||stuck);
+        const by=`Proposed by ${name(p.by)} · ${p.approvals} of ${p.needed} approval${p.needed===1?'':'s'}${p.signers?.length?` (${p.signers.map(name).join(', ')})`:''}${p.rejecters?.length?` · denied by ${p.rejecters.map(name).join(', ')}`:''}`;
+        return card(rosterIcon(op.op),esc(describeRosterOp(op,name)),[op.note?`“${esc(op.note)}”`:'',esc(by),bad?`<span class="rl-bad">${esc(bad)}</span>`:''],
+          (p.mine||clear?btn(p.mine?'Withdraw':'Clear away','','withdraw',p.id):'')+(can?btn('Deny','no','reject',p.id)+btn('Approve','yes','approve',p.id):''));
+      }).join('');
+      if(other.length)html+=head('The server and the list disagree',other.length)+other.map(d=>card(rosterIcon(d.op.op),esc(describeRosterOp(d.op,name)),[esc(d.text)],both(d))).join('');
+      if(!waiting.length&&!diffs.length)html+=`<div class="rl-none${denied.length?' less':''}">${icon('check_circle')}<b>Nothing to go through</b><span>New people and changes to who reads what show up here.</span></div>`;
+      if(denied.length)html+=`<button class="rl-fold" type="button" data-do="fold"${waiting.length||diffs.length?' style="margin-top:18px"':''}>${icon(rosterDeniedOpen?'expand_more':'chevron_right')}Denied by you — ${denied.length}</button>${rosterDeniedOpen?denied.map(d=>card(rosterIcon(d.op.op),d.op.op==='add'?esc(d.op.name)+rosterTag(d.op.kind):esc(describeRosterOp(d.op,name)),[esc(d.text)],btn('Ask again','','undeny',d.id))).join(''):''}`;
+    }else if(rosterTab==='members'){
+      const rank=m=>m.owner?0:m.manager?1:2;
+      const all=info.members.slice().sort((a,b)=>rank(a)-rank(b)||name(a.key).toLowerCase().localeCompare(name(b.key).toLowerCase()));
+      for(const [t,who] of [['People',all.filter(m=>m.kind==='member')],['Bots and plugins',all.filter(m=>m.kind!=='member')]]){
+        if(!who.length)continue;
+        html+=head(t,who.length)+`<div class="rl-box">${who.map(m=>{
+          const sub=[m.owner?'Owner':m.manager?'Manages members':'',m.boards.length?`Also reads ${m.boards.map(rosterBoard).join(', ')}`:''].filter(Boolean).join(' · ');
+          return `<div class="rl-row">${rosterFace(name(m.key))}<div class="rl-text"><div class="rl-what">${esc(name(m.key))}${m.key===me?'<small>you</small>':''}${m.owner?icon('crown'):''}${rosterTag(m.kind)}</div>${sub?`<div class="rl-sub" title="${esc(sub)}">${esc(sub)}</div>`:''}</div>
+            <div class="rl-does">${approver&&m.kind==='member'&&!m.owner?btn(m.manager?'Stop managing':'Make manager','',m.manager?'unmanager':'manager',m.key):''}${manager&&!m.owner&&m.key!==me?btn('Remove','','remove',m.key):''}</div></div>`;}).join('')}</div>`;
+      }
+    }else if(rosterTab==='settings'){
+      html+=approver?`${rosterPolicyForm(rosterRule||info.policy)}<button class="btn btn-primary" type="button" id="rl-policy-go" data-do="rule">${info.needed===1?'Save':'Propose this'}</button>`
+        :head('Who approves changes')+`<p class="rl-p">Changes need ${esc(rosterApprovalText(info.policy))}.</p>`;
+      const may=approver&&!info.strict&&!waiting.some(p=>rosterOp(p).op==='pqonly');
+      html+=head('Signatures')+`<p class="rl-p" style="margin-bottom:10px !important">${info.strict?'Quantum-safe only: a change counts only when it’s signed with both keys.':'Changes signed by older apps, without a quantum-safe signature, still count.'}</p>${may?btn('Require quantum-safe signatures','','strict'):''}`;
+      html+=head('List code')+`<div class="rl-big">${esc(rosterCode(info.head))}</div><div class="rl-sub">Everyone’s app should show the same one. If someone’s is different, the server may be showing you different lists.</div>`;
+      if(info.rejected)html+=head('Ignored entries',info.rejected)+`<div class="rl-sub">The server stored these, but they don’t check out, so no app counts them.</div>${(info.rejected_why||[]).map(w=>`<div class="rl-sub" style="color:var(--text)">${esc(w)}</div>`).join('')}`;
+    }else{
+      html+=`<div class="rl-box">${info.changes.slice(-30).reverse().map(c=>{
+        const op=rosterOp(c),by=`${op.at?rosterDay(op.at):''} · signed by ${c.signers.filter(k=>info.members.some(m=>m.key===k)||k===op.by).map(name).join(', ')}${op.op==='join'?' with the invite':''}`,what=describeRosterOp(op,name);
+        return `<div class="rl-row">${rosterIcon(op.op)}<div class="rl-text"><div class="rl-what" title="${esc(what)}">${esc(what)}</div><div class="rl-sub">${esc(by)}</div></div></div>`;}).join('')}</div>`;
+    }
   }
-  // Re-rendered whenever the list changes: keep where each list was scrolled to.
-  const scrolls=[...body.querySelectorAll('.rl-members,.rl-history')].map(el=>el.scrollTop);
-  body.innerHTML=html;
-  body.querySelectorAll('.rl-members,.rl-history').forEach((el,i)=>{if(scrolls[i])el.scrollTop=scrolls[i];});
-  body.querySelector('#rl-close')?.addEventListener('click',closeRosterModal);
-  body.querySelector('#rl-start')?.addEventListener('click',()=>showRosterStart(view));
-  body.querySelector('#rl-accept')?.addEventListener('click',async()=>{
-    if(!confirm('Trust the new member list? Only do this if the owner told you (somewhere you know is really them) that they started it over.'))return;
-    try{await window.go.main.App.RosterAccept();}catch(err){toast(String(err),true);}
-    renderRosterModal();
-  });
-  const act=async(fn,btn)=>{if(btn)btn.disabled=true;try{const r=await fn();if(r==='waiting')toast('Proposed — it needs more approvals. The other approvers see it under Member list.');else if(r==='done')toast('Done — it’s on the list.');else if(r==='rejected')toast('Turned down.');}catch(err){toast(String(err).replace(/^Error: /,''),true);}renderRosterModal();scheduleRosterPending();};
-  body.querySelectorAll('.rl-item[data-id]').forEach(el=>{
-    el.querySelector('[data-act="approve"]')?.addEventListener('click',e=>act(()=>window.go.main.App.RosterApprove(el.dataset.id),e.currentTarget));
-    el.querySelector('[data-act="withdraw"]')?.addEventListener('click',e=>act(()=>window.go.main.App.RosterWithdraw(el.dataset.id),e.currentTarget));
-    el.querySelector('[data-act="reject"]')?.addEventListener('click',e=>{
-      if(!confirm('Turn this change down? Once it can’t get the approvals it needs, it’s cleared away.'))return;
-      act(()=>window.go.main.App.RosterReject(el.dataset.id),e.currentTarget);
-    });
-  });
-  body.querySelector('#rl-pqonly')?.addEventListener('click',e=>{
-    if(!confirm('From then on, every change to the member list has to be signed with quantum-safe signatures too — apps from before that can’t make changes here any more. This can’t be turned off. Go ahead?'))return;
-    act(()=>window.go.main.App.RosterPropose(JSON.stringify({op:'pqonly'})),e.currentTarget);
-  });
-  const diffs=info.state==='active'&&manager?rosterDifferences(info,view):[];
-  body.querySelectorAll('[data-diff]').forEach(b=>b.addEventListener('click',()=>act(()=>window.go.main.App.RosterPropose(JSON.stringify(diffs[+b.dataset.diff].op)),b)));
-  body.querySelectorAll('.rl-member').forEach(row=>{
-    const k=row.dataset.key;
-    row.querySelector('[data-mgr]')?.addEventListener('click',e=>act(()=>window.go.main.App.RosterPropose(JSON.stringify({op:'manager',key:k,on:e.currentTarget.dataset.mgr==='1'})),e.currentTarget));
-    row.querySelector('[data-remove]')?.addEventListener('click',e=>{
-      if(!confirm(`Take ${name(k)} off the member list? Nobody’s app gives them keys after this, and every channel they could read gets a new key.`))return;
-      act(()=>window.go.main.App.RosterPropose(JSON.stringify({op:'remove',key:k})),e.currentTarget);
-    });
-  });
-  wireRosterPolicyForm(body,info);
-  scheduleRosterPending(); // the button at the top counts what's shown here
-  body.querySelector('#rl-policy-go')?.addEventListener('click',e=>act(()=>window.go.main.App.RosterPropose(JSON.stringify({op:'policy',policy:readRosterPolicy(body)})),e.currentTarget));
+  // Drawn again whenever the list changes: where it was scrolled to stays.
+  const at=body.dataset.tab===rosterTab?body.scrollTop:0;
+  body.dataset.tab=rosterTab;body.innerHTML=html;body.scrollTop=at;
+  body.querySelectorAll('[data-face]').forEach(el=>applyUserAvatar(el,el.dataset.face));
+  if(on&&approver&&rosterTab==='settings')wireRosterPolicyForm(body,info);
+  const diff=id=>[...diffs,...denied].find(d=>d.id===id);
+  const api=window.go.main.App,propose=op=>api.RosterPropose(JSON.stringify(op));
+  const act=async fn=>{
+    box.querySelectorAll('.rl-btn').forEach(b=>b.disabled=true);
+    try{const r=await fn();const t={waiting:'Proposed. The other approvers see it on their member list.',done:'Done: it’s on the list.',rejected:'Denied.',away:'They’ve been told no, and are off the server.',denied:'Denied. It’s at the bottom of Requests if you change your mind.'}[r];if(t)toast(t);}
+    catch(err){toast(String(err).replace(/^Error: /,''),true);}
+    renderRosterModal(true);scheduleRosterPending();
+  };
+  box.onclick=async e=>{
+    const b=e.target.closest('[data-do]');if(!b||b.disabled)return;
+    const a=b.dataset.arg||'';
+    switch(b.dataset.do){
+      case 'tab':rosterTab=a;rosterRule=null;renderRosterModal();break;
+      case 'fold':rosterDeniedOpen=!rosterDeniedOpen;renderRosterModal();break;
+      case 'code':await copyText(a);b.classList.add('done');b.querySelector('.ic').outerHTML=icon('check');setTimeout(()=>{if(b.isConnected){b.classList.remove('done');b.querySelector('.ic').outerHTML=icon('content_copy');}},1500);break;
+      case 'approve':act(()=>api.RosterApprove(a));break;
+      case 'withdraw':act(async()=>{await api.RosterWithdraw(a);return '';});break;
+      case 'reject':if(await rosterAsk('Deny this change?','The other approvers see that you said no. Once it can’t get the approvals it needs, it’s cleared away.','Deny'))act(()=>api.RosterReject(a));break;
+      case 'diff':{const d=diff(a);if(d)act(()=>propose(d.op));break;}
+      case 'deny':{const d=diff(a);if(!d)break;
+        if(!d.person)act(async()=>{await api.RosterKeepDenied([...denied.map(x=>x.id),a]);return 'denied';});
+        else if(await rosterAsk(`Deny ${d.op.name}?`,'They’re taken off the server and told their request was turned down. They can’t ask again until the server’s owner lets them back in.','Deny'))act(async()=>{await api.RosterTurnAway(d.op.key);return 'away';});
+        break;}
+      case 'undeny':act(async()=>{await api.RosterKeepDenied(denied.map(x=>x.id).filter(x=>x!==a));return '';});break;
+      case 'manager':case 'unmanager':act(()=>propose({op:'manager',key:a,on:b.dataset.do==='manager'}));break;
+      case 'remove':if(await rosterAsk(`Take ${name(a)} off the member list?`,'Nobody’s app gives them keys after this, and every channel they could read gets a new key.','Remove'))act(()=>propose({op:'remove',key:a}));break;
+      case 'strict':if(await rosterAsk('Require quantum-safe signatures?','From then on every change to the member list has to be signed with quantum-safe signatures too. Apps from before that can’t make changes here any more, and this can’t be turned off.','Require them',false))act(()=>propose({op:'pqonly'}));break;
+      case 'rule':{const policy=readRosterPolicy(body);rosterRule=null;act(()=>propose({op:'policy',policy}));break;}
+      case 'accept':if(await rosterAsk('Trust the new member list?','Only do this if the owner told you, somewhere you know is really them, that they started it over.','Trust it'))act(async()=>{await api.RosterAccept();return '';});break;
+      case 'setup':showRosterStart(view);break;
+    }
+  };
+  scheduleRosterPending(); // the bar at the top counts what's shown here
 }
+const rosterDay=t=>new Date(t*1000).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
 // The setting: who approves, and how many.
-function rosterPolicyForm(p,info,managersCount){
+function rosterPolicyForm(p){
   p=p||{approvers:'owner',need:'1'};
-  return `<div class="rl-row"><label><input type="radio" name="rl-appr" value="owner"${p.approvers!=='managers'?' checked':''}> The owner</label>
-      <label><input type="radio" name="rl-appr" value="managers"${p.approvers==='managers'?' checked':''}> The owner and member managers</label></div>
-    <div class="rl-row rl-need"><label><input type="radio" name="rl-need" value="1"${p.need==='1'?' checked':''}> 1 approval</label>
-      <label><input type="radio" name="rl-need" value="n"${p.need==='n'?' checked':''}> <input type="number" id="rl-n" min="1" value="${p.n||2}" class="rl-num"> approvals</label>
-      <label><input type="radio" name="rl-need" value="majority"${p.need==='majority'?' checked':''}> A majority of them</label></div>
-    <div class="rl-sub" id="rl-policy-hint"></div>`;
+  const radio=(n,v,on,t)=>`<label class="rl-check"><input type="radio" name="${n}" value="${v}"${on?' checked':''}> ${t}</label>`;
+  return `<div class="rl-h">Who approves changes</div>${radio('rl-appr','owner',p.approvers!=='managers','The owner')}${radio('rl-appr','managers',p.approvers==='managers','The owner and member managers')}
+    <div class="rl-h">How many have to</div>${radio('rl-need','1',p.need==='1','Any one of them')}${radio('rl-need','n',p.need==='n',`<span><span id="rl-n">${p.need==='n'?p.n:2}</span> of them</span><button class="rl-step" type="button" data-step="-1" aria-label="Fewer" style="margin-left:10px">−</button><button class="rl-step" type="button" data-step="1" aria-label="More">+</button>`)}${radio('rl-need','majority',p.need==='majority','A majority of them')}
+    <div class="rl-sub" id="rl-policy-hint" style="margin:3px 0 14px"></div>`;
 }
 function readRosterPolicy(root){
   const appr=root.querySelector('input[name="rl-appr"]:checked')?.value||'owner';
   const need=root.querySelector('input[name="rl-need"]:checked')?.value||'1';
-  const n=Math.max(1,parseInt(root.querySelector('#rl-n')?.value||'1',10)||1);
+  const n=Math.max(1,parseInt(root.querySelector('#rl-n')?.textContent||'1',10)||1);
   return need==='n'?{approvers:appr,need,n}:{approvers:appr,need};
 }
 function wireRosterPolicyForm(root,info,managers){
   const hint=root.querySelector('#rl-policy-hint');if(!hint)return;
   const update=()=>{
-    const p=readRosterPolicy(root);
-    const count=p.approvers==='owner'?1:1+(managers??(info?.members||[]).filter(m=>m.manager&&!m.owner).length);
-    const nIn=root.querySelector('#rl-n');if(nIn)nIn.max=count;
+    const p=readRosterPolicy(root),was=info?.policy;
+    if(info)rosterRule=p; // (kept if the list changes while it's being chosen)
+    const count=p.approvers==='owner'?1:1+(managers?managers():(info?.members||[]).filter(m=>m.manager&&!m.owner).length);
     const need=p.need==='majority'?Math.floor(count/2)+1:p.need==='n'?p.n:1;
-    root.querySelectorAll('#rl-go,#rl-policy-go').forEach(b=>b.disabled=need>count);
-    hint.innerHTML=need>count?`<span class="rl-bad">There ${count===1?'is':'are'} only ${count} approver${count===1?'':'s'} — it can’t need ${need}.</span>`
-      :`${count} approver${count===1?'':'s'}; a change needs ${need}. Removing people or access only ever needs one manager, and anyone can leave.`;
+    const same=was&&was.approvers===p.approvers&&was.need===p.need&&(p.need!=='n'||was.n===p.n);
+    const go=rosterModal?.querySelector('#rl-go,#rl-policy-go');if(go)go.disabled=need>count||!!same;
+    hint.innerHTML=need>count?`<span class="rl-bad">There ${count===1?'is':'are'} only ${count} approver${count===1?'':'s'}, so it can’t need ${need}.</span>`
+      :`${count} approver${count===1?'':'s'}; a change needs ${need}. Taking someone off only ever needs one manager, and anyone can leave.`;
   };
-  root.querySelectorAll('input[name="rl-appr"],input[name="rl-need"],#rl-n').forEach(i=>i.addEventListener('input',update));
-  root.querySelector('#rl-n')?.addEventListener('focus',()=>{const r=root.querySelector('input[name="rl-need"][value="n"]');if(r)r.checked=true;update();});
+  root.querySelectorAll('input[name="rl-appr"],input[name="rl-need"]').forEach(i=>i.addEventListener('input',update));
+  root.querySelectorAll('.rl-step').forEach(b=>b.addEventListener('click',e=>{
+    e.preventDefault();
+    const n=root.querySelector('#rl-n');n.textContent=Math.min(99,Math.max(1,+n.textContent+ +b.dataset.step));
+    root.querySelector('input[name="rl-need"][value="n"]').checked=true;update();
+  }));
   update();
+  return update;
 }
 // Turning it on: who's on it to start with (as the server has it — the owner
 // checks), who manages members, and the setting.
 function showRosterStart(view){
-  const body=rosterModal?.querySelector('#rl-body');if(!body)return;
+  const box=rosterModal?.querySelector('.roster-modal'),body=box?.querySelector('#rl-body');if(!body)return;
+  rosterStarting=true;
   const people=view.members;
   const boards=Object.keys(view.boards).filter(b=>b!=='@presence');
   const humans=people.filter(m=>m.kind==='member');
@@ -17380,28 +17498,32 @@ function showRosterStart(view){
   // Who manages members, to start with: whoever the server's roles let kick
   // or ban (the owner checks).
   const manages=m=>m.kind==='member'&&(userCan(m.username,PERM.KICK)||userCan(m.username,PERM.BAN));
-  body.innerHTML=`<p class="rl-p">The list starts as the server has things now — check it carefully: anyone on it can read the channels shown. After this, changes need approvals.</p>
-    <div class="settings-label">Members (${people.length})</div>
-    <div class="rl-members">${people.map(m=>`<div class="rl-member"><span class="rl-name">${esc(m.username)}</span>${m.kind!=='member'?`<span class="bot-tag${m.kind==='plugin'?' plugin':''}">${esc(m.kind.toUpperCase())}</span>`:''}
-      ${m.kind==='member'&&m.username!==state.username?`<label class="rl-mini-check"><input type="checkbox" data-mgr="${esc(m.key)}"${manages(m)?' checked':''}> Manages members</label>`:''}</div>`).join('')}</div>
-    <div class="settings-label">Channels</div>
-    <div class="rl-history">${access.map(a=>`<div class="rl-hist"><span>${esc(rosterBoard(a.board))}</span><span class="rl-sub">${a.all?'Everyone':''}${a.all&&a.readers.length?' and ':''}${a.readers.length?a.readers.map(k=>esc(people.find(m=>m.key===k)?.username||k.slice(0,8))).join(', '):a.all?'':'Nobody'}</span></div>`).join('')}</div>
-    <p class="rl-sub" style="margin-top:6px">Channels you can’t see aren’t included: a manager who can see them approves them later.</p>
-    <div class="settings-label">Who approves changes</div>${rosterPolicyForm({approvers:'managers',need:'1'})}
-    <div class="error-msg hidden" id="rl-err"></div>
-    <div class="modal-actions"><button class="btn btn-ghost" id="rl-back">Back</button><button class="btn btn-primary" id="rl-go">${icon('verified_user')}Sign and turn on</button></div>`;
-  const managers=()=>body.querySelectorAll('[data-mgr]:checked').length;
-  wireRosterPolicyForm(body,null,managers());
-  body.querySelectorAll('[data-mgr]').forEach(c=>c.addEventListener('change',()=>wireRosterPolicyForm(body,null,managers())));
-  body.querySelector('#rl-back').onclick=()=>renderRosterModal();
-  body.querySelector('#rl-go').onclick=async e=>{
-    const b=e.currentTarget;b.disabled=true;
+  const who=a=>{const r=a.readers.map(k=>people.find(m=>m.key===k)?.username||k.slice(0,8)).join(', ');return a.all?(r?`Everyone and ${r}`:'Everyone'):r||'Nobody';};
+  box.classList.add('tall');box.querySelector('.rl-top').classList.add('hidden');box.querySelector('h2').textContent='Set up the member list';
+  body.dataset.tab='';
+  body.innerHTML=`<div class="error-msg hidden" id="rl-err"></div><p class="rl-p">The list starts as the server has things now. Check it carefully: anyone on it can read the channels shown. After this, changes need approvals.</p>
+    <div class="rl-h">Who’s on it — ${people.length}</div>
+    <div class="rl-box">${people.map(m=>`<div class="rl-row">${rosterFace(m.username)}<div class="rl-text"><div class="rl-what">${esc(m.username)}${rosterTag(m.kind)}</div></div>
+      ${m.username===state.username?'<span class="rl-sub rl-owner">Owner</span>':m.kind==='member'?`<label class="rl-check"><input type="checkbox" data-mgr="${esc(m.key)}"${manages(m)?' checked':''}> Manages members</label>`:''}</div>`).join('')}</div>
+    <div class="rl-h">Who reads each channel — ${access.length}</div>
+    <div class="rl-box">${access.map(a=>`<div class="rl-row"><div class="rl-text"><div class="rl-what">${esc(capital(rosterBoard(a.board)))}</div><div class="rl-sub">${esc(who(a))}</div></div></div>`).join('')}</div>
+    <div class="rl-sub" style="margin-top:10px">Channels you can’t see aren’t included: a manager who can see them approves them later.</div>
+    ${rosterPolicyForm({approvers:'managers',need:'1'})}`;
+  body.scrollTop=0;
+  body.querySelectorAll('[data-face]').forEach(el=>applyUserAvatar(el,el.dataset.face));
+  const foot=box.querySelector('.rl-foot');foot.classList.remove('hidden');
+  foot.innerHTML='<button class="rl-btn" type="button" id="rl-back">Back</button><button class="rl-btn main" type="button" id="rl-go">Sign and turn on</button>';
+  const update=wireRosterPolicyForm(body,null,()=>body.querySelectorAll('[data-mgr]:checked').length);
+  body.querySelectorAll('[data-mgr]').forEach(c=>c.addEventListener('change',update));
+  foot.querySelector('#rl-back').onclick=()=>{rosterStarting=false;renderRosterModal();};
+  foot.querySelector('#rl-go').onclick=async e=>{
+    const b=e.currentTarget;b.disabled=true;b.textContent='Signing…';
     const req={policy:readRosterPolicy(body),
       members:people.map(m=>({key:m.key,kind:m.kind,name:m.username})),
       managers:[...body.querySelectorAll('[data-mgr]:checked')].map(c=>c.dataset.mgr),
       access:access.map(a=>({board:a.board,all:a.all,readers:a.readers}))};
-    try{await window.go.main.App.RosterStart(req);toast('The signed member list is on.');renderRosterModal();}
-    catch(err){const el=body.querySelector('#rl-err');el.textContent=String(err).replace(/^Error: /,'');el.classList.remove('hidden');b.disabled=false;}
+    try{await window.go.main.App.RosterStart(req);toast('The signed member list is on.');rosterStarting=false;rosterTab='';renderRosterModal();}
+    catch(err){const el=body.querySelector('#rl-err');el.textContent=String(err).replace(/^Error: /,'');el.classList.remove('hidden');body.scrollTop=0;b.disabled=false;b.textContent='Sign and turn on';}
   };
 }
 // The member list changed (or this app's view of it).
@@ -17410,13 +17532,12 @@ async function onRosterChanged(){
   if(info.state==='replaced'&&rosterLastState!=='replaced'&&rosterLastState!=='')
     toast('This server’s member list was dropped or started over — your app isn’t giving anyone keys here until you check (Server info → Member list).',true);
   for(const f of info.forks)if(!rosterForksSeen.has(f)){rosterForksSeen.add(f);toast(`${f} is being shown a different member list than you. Compare list codes with them (Server info → Member list).`,true);}
-  const was=rosterLastState;
   rosterLastState=info.state;rosterPolicyCache=info.policy;
   rosterBadge(info);
   updateChannelReaders();
   scheduleRosterPending();
   // The list is required: the owner's app sets it up; everyone else is told why nothing opens.
-  if(info.state==='none'&&was!=='none'&&state.domain&&!rosterSetupAsked.has(state.domain)){
+  if(info.state==='none'&&state.domain&&!rosterSetupAsked.has(state.domain)){
     rosterSetupAsked.add(state.domain);
     const domain=state.domain;
     for(let i=0;i<20&&!state.serverOwner&&state.domain===domain;i++)await new Promise(r=>setTimeout(r,150)); // the owner's name comes with the server's info
@@ -17424,7 +17545,7 @@ async function onRosterChanged(){
     if(state.serverOwner===state.username&&!/too old/.test(info.problem||''))openRosterSetup();
     else toast(info.problem||'This server doesn’t have its signed member list yet, so nobody’s app shares keys here. The owner sets it up next time they open the server.',true);
   }
-  if(rosterModal&&!rosterModal.querySelector('#rl-go'))renderRosterModal();
+  if(rosterModal)renderRosterModal();
 }
 // A proposed change that can't go through whoever approves it (the list
 // has moved on: already done, already a member, another list…).
@@ -17448,6 +17569,12 @@ function rosterBadge(info){
 // disagree (someone new, a new channel, a plugin just installed).
 let rosterPendingTimer=0,rosterPendingSeen=-1,rosterPendingBusy=false;
 const rosterAutoRemoved=new Set(),rosterAutoCleared=new Set(); // done once each, this session
+// Someone joined the server or left it: there may be someone to let in.
+let rosterPeople='';
+function rosterPeopleChanged(all){
+  const now=state.domain+'|'+(all||[]).slice().sort().join('|');
+  if(now!==rosterPeople){rosterPeople=now;scheduleRosterPending();}
+}
 function scheduleRosterPending(){clearTimeout(rosterPendingTimer);rosterPendingTimer=setTimeout(updateRosterPending,800);}
 async function updateRosterPending(){
   const btn=document.getElementById('roster-pending');
@@ -17462,15 +17589,20 @@ async function updateRosterPending(){
     const manager=info.owner===me||(info.members||[]).some(m=>m.key===me&&m.manager);
     const owner=state.serverOwner&&state.serverOwner===state.username;
     let n=0,label='',tip='';
-    if(info.state==='none'&&owner){n=1;label='Set up the signed member list';tip='Nobody’s app shares keys here until you do.';}
-    else if(info.state==='replaced'){n=1;label='Member list needs checking';tip=info.problem||'';}
+    if(info.state==='none'&&owner){n=1;label='Set up the signed member list: nobody’s app shares keys here until you do.';
+      // (The list can be known to be missing before the page is on this server.)
+      if(!rosterSetupAsked.has(domain)&&!/too old/.test(info.problem||'')){rosterSetupAsked.add(domain);openRosterSetup();}
+    }
+    else if(info.state==='replaced'){n=1;label=`The member list needs checking: ${info.problem||'it isn’t the one your app knew'}`;}
     else if(info.state==='active'&&(manager||approver)){
       const waiting=rosterWaitingFor(info).length;
       let diffs=0;
       if(manager){
         try{
-          rosterView=await window.go.main.App.RosterServerView(allBoards().map(b=>b.id).concat(['@presence']));
-          const all=rosterDifferences(info,rosterView);
+          rosterView=await rosterServerView();
+          const {diffs:all,denied}=await rosterAsking(info,rosterView);
+          // Someone new, or a new channel, while the list's open: shown there too.
+          if(rosterModal&&!rosterStarting&&[...all,...denied].map(d=>d.id).sort().join()!==rosterShown)renderRosterModal();
           // A plugin removed from the server comes off the list by itself:
           // taking someone off needs only one manager, so this goes straight in.
           const gone=all.filter(d=>d.gonePlugin&&!rosterAutoRemoved.has(d.op.key));
@@ -17491,21 +17623,25 @@ async function updateRosterPending(){
       }
       n=waiting+diffs;
       if(n){
-        label=`${n} member list change${n===1?'':'s'} to approve`;
+        label=`${n} member list request${n===1?'':'s'} waiting for you`;
         tip=[waiting?`${waiting} proposed by others, waiting for your approval`:'',diffs?`${diffs} where the server and the list disagree (someone new, a new channel, a new plugin…)`:''].filter(Boolean).join('; ')+'.';
       }
     }
     if(state.domain!==domain)return;
     btn.classList.toggle('hidden',!n);
-    btn.innerHTML=`${icon('verified_user')}${esc(label)}`;
+    btn.innerHTML=`${icon('warning')}${esc(label)}`;
     btn.title=tip?tip+' Click to open the member list.':'';
-    if(n>0&&rosterPendingSeen>=0&&n>rosterPendingSeen)toast(`${label} — click the yellow button at the top, or Server info → Member list.`);
+    if(n>0&&rosterPendingSeen>=0&&n>rosterPendingSeen)toast(`${label}: the yellow bar at the top`);
     rosterPendingSeen=n;
   }finally{rosterPendingBusy=false;}
 }
 const rosterSetupAsked=new Set(); // servers this app has asked the owner to set the list up on
 // The owner, on a server without its list: straight to setting it up.
 async function openRosterSetup(){
+  // Not before the channels are here: the list would be signed without them.
+  const domain=state.domain;
+  for(let i=0;i<40&&!allBoards().length&&state.domain===domain;i++)await new Promise(r=>setTimeout(r,150));
+  if(state.domain!==domain)return;
   await openRosterModal();
   let info;try{info=await window.go.main.App.RosterInfo();}catch{return;}
   if(info.state==='none'&&rosterModal&&rosterView&&!/too old/.test(info.problem||''))showRosterStart(rosterView);
@@ -17824,7 +17960,7 @@ function init(){
     refreshPinsIfOpen(ev.board_id);
     if(ev.pinned&&ev.by&&ev.by!==state.username)toast(`${ev.by} pinned a message`);
   });
-  window.runtime.EventsOn('chat:users',payload=>{lastUsersPayload=payload||{};renderMembers(lastUsersPayload);refreshDisplayNames();refreshPresenceBadges();renderComposerHighlight();pluginsOnlineChanged(lastUsersPayload);});
+  window.runtime.EventsOn('chat:users',payload=>{lastUsersPayload=payload||{};renderMembers(lastUsersPayload);refreshDisplayNames();refreshPresenceBadges();renderComposerHighlight();pluginsOnlineChanged(lastUsersPayload);rosterPeopleChanged(lastUsersPayload.all);});
   // A server's look changed (bundled and flood-limited in Go: notices.go).
   // The call's server, while you're on another: only its icon shows here.
   // The one on screen: an icon alone is just the icon; anything else (or
@@ -17836,7 +17972,7 @@ function init(){
     else refreshServerMeta();
   });
   // Roles changed: colours/permissions, and which channels you can see.
-  window.runtime.EventsOn('server:roles',()=>{loadRoles();refreshRoomsAndBoards();});
+  window.runtime.EventsOn('server:roles',()=>{loadRoles();refreshRoomsAndBoards().finally(scheduleRosterPending);});
   // Search: getting ready (opening or updating this computer's copy).
   window.runtime.EventsOn('search:progress',p=>{if(searchRun&&searchRun.busy&&!searchRun.stopped){searchRun.stage=p;renderSearchMore(searchRun);}});
   window.runtime.EventsOn('searchcopy:progress',p=>{
@@ -17845,7 +17981,7 @@ function init(){
     else if(p.complete&&!p.downloading)toast(`Copied all ${nfmt(p.messages)} messages`);
     if(searchCopyTabOpen())renderSearchCopySettings();
   });
-  window.runtime.EventsOn('server:bots',()=>{serverBotsCache=null;if(botsModal&&botsModal.querySelector('.sb-list'))showBotList(true);});
+  window.runtime.EventsOn('server:bots',()=>{scheduleRosterPending();serverBotsCache=null;if(botsModal&&botsModal.querySelector('.sb-list'))showBotList(true);});
   window.runtime.EventsOn('server:emojis',()=>loadCustomEmojis());
   window.runtime.EventsOn('server:stickers',()=>loadStickers());
   window.runtime.EventsOn('voice:removed',m=>{
@@ -17859,7 +17995,7 @@ function init(){
   // The server ends the connection with this; attemptReconnect shows the rest.
   window.runtime.EventsOn('server:approval',waiting=>{if(!waiting)toast('You\u2019ve been approved on this server.');});
   window.runtime.EventsOn('chat:typing',e=>{if(e?.username&&e.username!==state.username)setRemoteTyping(e.username,!!e.typing);});
-  window.runtime.EventsOn('rooms:updated',()=>{refreshRoomsAndBoards();ssRoomsUpdated();});
+  window.runtime.EventsOn('rooms:updated',()=>{refreshRoomsAndBoards().finally(scheduleRosterPending);ssRoomsUpdated();});
   // The server on screen's voice channels, and (calllink.go) the call's
   // server's while it's off screen: the page sees them together.
   window.runtime.EventsOn('server:switched',()=>onServerSwitched());

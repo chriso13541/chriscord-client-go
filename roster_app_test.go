@@ -155,3 +155,29 @@ func TestRosterForksSettle(t *testing.T) {
 	}
 	_ = owner
 }
+
+// What was denied is kept per account and server, however the server's
+// address is written, and goes when it's asked about again.
+func TestRosterDenied(t *testing.T) {
+	isolateConfig(t)
+	slug := strings.Repeat("ab", 8)
+	if err := os.MkdirAll(filepath.Join(accountsDir(), slug), 0700); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{account: &Account{Slug: slug}, domain: "https://Den.example/"}
+	if err := a.RosterKeepDenied([]string{"access:b1:all:+:-"}); err != nil {
+		t.Fatal(err)
+	}
+	a.domain = "den.example"
+	if d := a.RosterDenied(); len(d) != 1 || d[0] != "access:b1:all:+:-" {
+		t.Fatalf("got %v", d)
+	}
+	a.domain = "elsewhere"
+	if d := a.RosterDenied(); len(d) != 0 {
+		t.Fatalf("another server's: %v", d)
+	}
+	a.domain = "den.example"
+	if err := a.RosterKeepDenied(nil); err != nil || len(a.RosterDenied()) != 0 {
+		t.Fatal("still there")
+	}
+}

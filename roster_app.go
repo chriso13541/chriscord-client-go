@@ -1259,6 +1259,75 @@ func (a *App) RosterApprove(id string) (string, error) {
 	return "waiting", nil
 }
 
+// RosterTurnAway says no to someone who's joined and is waiting to be put
+// on the list: they're taken off the server and told so.
+func (a *App) RosterTurnAway(key string) error {
+	err := a.doJSON("POST", "/api/roster/deny/"+url.PathEscape(strings.ToLower(key)), struct{}{}, nil)
+	var h *httpError
+	if errors.As(err, &h) && h.code == 404 && !strings.Contains(h.msg, "any more") {
+		return errors.New("this server needs updating before you can turn people away")
+	}
+	return err
+}
+
+// rosterDeniedFile keeps the disagreements between the server and the list
+// that this account said no to, by server: the list stays as it is, and
+// they aren't asked about again here. The Rust client keeps the same file
+// (session/list.rs).
+const rosterDeniedFile = "member_list_denied.json"
+
+var rosterDeniedMu sync.Mutex
+
+func (a *App) rosterDenied() (path, domain string, all map[string][]string) {
+	a.mu.Lock()
+	slug := a.slugLocked()
+	// (However its address was written.)
+	domain = strings.TrimRight(strings.ToLower(strings.TrimSpace(a.domain)), "/")
+	domain = strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+	a.mu.Unlock()
+	all = map[string][]string{}
+	if !validSlug(slug) || domain == "" {
+		return "", "", all
+	}
+	path = filepath.Join(accountsDir(), slug, rosterDeniedFile)
+	if data, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(data, &all) != nil || all == nil {
+			all = map[string][]string{}
+		}
+	}
+	return path, domain, all
+}
+
+// RosterDenied: what was denied on the server on screen (the page's
+// rosterDiffID of each).
+func (a *App) RosterDenied() []string {
+	rosterDeniedMu.Lock()
+	defer rosterDeniedMu.Unlock()
+	_, domain, all := a.rosterDenied()
+	return append([]string{}, all[domain]...)
+}
+
+// RosterKeepDenied replaces them (the page sends only ones that are still
+// there, so the file doesn't grow for ever).
+func (a *App) RosterKeepDenied(ids []string) error {
+	rosterDeniedMu.Lock()
+	defer rosterDeniedMu.Unlock()
+	path, domain, all := a.rosterDenied()
+	if path == "" {
+		return errors.New("not connected")
+	}
+	if len(ids) == 0 {
+		delete(all, domain)
+	} else {
+		all[domain] = ids
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data, 0600)
+}
+
 // RosterReject turns a proposed change down, as one of the approvers:
 // signed, so every app can check it was really them. Once approvers have
 // turned it down so it can't get the approvals it needs, every app shows it

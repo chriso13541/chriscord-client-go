@@ -1361,6 +1361,7 @@ type serverMsg struct {
 	Banned        bool                `json:"banned"` // on "kicked"
 	Reason        string              `json:"reason"` // on "kicked"
 	Left          bool                `json:"left"`   // on "kicked": you left yourself (LeaveServer)
+	Denied        bool                `json:"denied"`  // on "kicked": turned away while waiting to be approved
 	Waiting       bool                `json:"waiting"` // on "approval"
 	Typing        bool                `json:"typing"`
 	All           []string            `json:"all"`
@@ -1410,7 +1411,7 @@ type historyEvent struct {
 type usersEvent  struct { Online []string `json:"online"`; Statuses map[string]string `json:"statuses"`; All []string `json:"all"`; Owner string `json:"owner"`; Nicknames map[string]string `json:"nicknames"`; GlobalNicknames map[string]string `json:"global_nicknames"`; Activities map[string]Activity `json:"activities"`; Custom map[string]CustomStatusView `json:"custom"`; Sharing map[string]string `json:"sharing"`; Bots map[string]BotTag `json:"bots"`; Mobile []string `json:"mobile,omitempty"` }
 // Activity is what someone's playing (users messages): the game and since when.
 type Activity struct { Name string `json:"name"`; Since string `json:"since"` }
-type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"`; Left bool `json:"left"` }
+type kickedEvent struct { Banned bool `json:"banned"`; Reason string `json:"reason"`; Left bool `json:"left"`; Denied bool `json:"denied"` }
 type typingEvent struct { Username string `json:"username"`; Typing bool `json:"typing"` }
 // Keys: each person in a call's public key; Me: which name in it is this
 // account, found by key (a name is only unique on one server, and a server
@@ -1701,7 +1702,7 @@ func (a *App) handleMessage(raw []byte) {
 			// connection: the page's next one starts as what you are now.
 			if !away { runtime.EventsEmit(a.ctx, "server:approval", msg.Waiting) }
 		case "kicked":
-			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason, Left: msg.Left})
+			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason, Left: msg.Left, Denied: msg.Denied})
 		case "typing":
 			runtime.EventsEmit(a.ctx, "chat:typing", typingEvent{Username: msg.Username, Typing: msg.Typing})
 		case "message_edit":
