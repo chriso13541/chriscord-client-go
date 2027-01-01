@@ -60,6 +60,11 @@ type JoinResponse struct {
 	Fingerprint string `json:"fingerprint"`
 	// The server takes statuses as encrypted blobs (presence.go).
 	EncryptedPresence bool `json:"encrypted_presence"`
+	// Joined, but nobody's put you on the signed member list yet: the server
+	// says nothing about who or what is there until they do. Roster is the
+	// list's id, to join it with a signed invite (roster_app.go).
+	Waiting bool   `json:"waiting"`
+	Roster  string `json:"roster"`
 }
 
 // AccountView is what's safe to expose to the frontend for the active
@@ -81,6 +86,9 @@ type AccountSummary struct {
 	Slug      string `json:"slug"`
 	Username  string `json:"username"`
 	HasAvatar bool   `json:"has_avatar"`
+	// Hint tells it from another account here with the same username: the
+	// servers it's on, and the start of its key. "" when none has.
+	Hint string `json:"hint"`
 }
 
 type Room struct {

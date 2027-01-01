@@ -260,6 +260,12 @@ func (rc *rosterClient) refreshOnce() {
 	if scope == "" {
 		return
 	}
+	if list, waiting := rc.app.waitingFor(); waiting {
+		if _, _, linked := rc.app.linkAuth(rc); !linked {
+			rc.outside(list)
+			return
+		}
+	}
 	var all []RosterEntry
 	var proposals []rosterProposal
 	rc.mu.Lock()
@@ -340,6 +346,48 @@ func (rc *rosterClient) refreshOnce() {
 		rc.app.e2ee.rosterChanged() // and who may hear this app's call (e2ee.go)
 	}
 	rc.emit()
+}
+
+// outside: on a server that hasn't approved this account. It doesn't show
+// its list, so there's none here either, and nobody's given keys; an
+// invite's tried against the list's id alone (the server checks it, and
+// every app does after that), now and every minute in case the invite was
+// itself waiting for approval.
+func (rc *rosterClient) outside(list string) {
+	rc.mu.Lock()
+	rc.entries, rc.lastSeq, rc.r, rc.proposals = nil, 0, nil, nil
+	rc.state, rc.problem = rosterLoading, "you haven’t been approved on this server yet"
+	var joins []string
+	if rc.pin != nil {
+		joins = append(joins, rc.pin.Joins...)
+	}
+	if len(joins) > 0 {
+		if rc.refreshT != nil {
+			rc.refreshT.Stop()
+		}
+		rc.refreshT = time.AfterFunc(time.Minute, rc.refresh)
+	}
+	rc.mu.Unlock()
+	id, ok := rc.app.text.identity()
+	if !ok || list == "" {
+		return
+	}
+	for _, secret := range joins {
+		seed, err := base64.RawURLEncoding.DecodeString(secret)
+		if err != nil || len(seed) != ed25519.SeedSize {
+			continue
+		}
+		e, err := JoinEntry(list, seed, id.idPriv, id.me)
+		if err != nil {
+			continue
+		}
+		if err := rc.app.doJSON("POST", "/api/roster", e, nil); err != nil {
+			log.Printf("roster: joining: %v", err)
+			continue
+		}
+		log.Printf("roster: joined this server's member list with an invite")
+		return // the server says so ("approval")
+	}
 }
 
 // get fetches from this list's server: the call's server for the link's

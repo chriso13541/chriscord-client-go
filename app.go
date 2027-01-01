@@ -44,6 +44,9 @@ type App struct {
 	token            string
 	domain           string
 	username         string
+	waiting     bool   // joined the server on screen, not approved there yet
+	waitRoster  string // its member list's id, then
+	nameNext    string // the username for the next connect (UseNameNext)
 	fingerprint      string
 	account          *Account
 	servers          []SavedServer
@@ -218,7 +221,26 @@ func (a *App) HasAccount() bool { return HasAnyAccount() }
 
 // ListAccounts is available for a future account switcher; not wired into
 // any UI flow yet, but doesn't unlock anything to produce its answer.
-func (a *App) ListAccounts() []AccountSummary { return ListAccounts() }
+func (a *App) ListAccounts() []AccountSummary {
+	list := ListAccounts()
+	for i := range list {
+		for j := range list {
+			if i == j || !strings.EqualFold(list[i].Username, list[j].Username) { continue }
+			var on []string
+			var servers []SavedServer // (only read: it isn't signed in to)
+			if data, err := os.ReadFile(accountServersPath(list[i].Slug)); err == nil { _ = json.Unmarshal(data, &servers) }
+			for _, s := range servers {
+				n := s.Domain
+				if s.CustomName != "" { n = s.CustomName } else if s.DisplayName != "" { n = s.DisplayName }
+				on = append(on, n)
+			}
+			if len(on) == 0 { on = []string{"no servers yet"} }
+			list[i].Hint = strings.Join(on, ", ") + " · " + list[i].Slug[:min(8, len(list[i].Slug))]
+			break
+		}
+	}
+	return list
+}
 
 func (a *App) CreateAccount(username, passphrase, pfpPath string) (*AccountView, error) {
 	acct, err := CreateAccount(username, passphrase, pfpPath)
@@ -1017,12 +1039,17 @@ func (a *App) fetchUserPfpNet(username string) ([]byte, error) {
 func (a *App) GetServerInfo(domain string) (*ServerInfo, error) {
 	ctx, cancel := netAwareContext(15 * time.Second)
 	defer cancel()
-	return getServerInfoCtx(ctx, domain)
+	a.mu.Lock()
+	token := ""
+	if domain == a.domain { token = a.token } // who owns a server is only for its members
+	a.mu.Unlock()
+	return getServerInfoCtx(ctx, domain, token)
 }
 
-func getServerInfoCtx(ctx context.Context, domain string) (*ServerInfo, error) {
+func getServerInfoCtx(ctx context.Context, domain, token string) (*ServerInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", normaliseHTTP(domain)+"/api/info", nil)
 	if err != nil { return nil, err }
+	if token != "" { req.Header.Set("X-Session-Token", token) }
 	sent := time.Now()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil { return nil, fmt.Errorf("cannot reach server: %w", err) }
@@ -1113,7 +1140,30 @@ func (a *App) JoinWithInvite(domain, inviteCode string) error {
 	return a.connect(domain, "", inviteCode)
 }
 
+// UseNameNext: the username for the server connected to next, where yours
+// is taken. It's the one that server knows this account by from then on;
+// the account keeps its own. ("" goes back to the account's.)
+func (a *App) UseNameNext(name string) {
+	a.mu.Lock()
+	a.nameNext = strings.TrimSpace(name)
+	a.mu.Unlock()
+}
+
+// WaitingApproval: joined the server on screen, but not approved there yet.
+func (a *App) WaitingApproval() bool { _, w := a.waitingFor(); return w }
+
+// waitingFor: the member list this account is waiting to be put on.
+func (a *App) waitingFor() (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.waitRoster, a.waiting
+}
+
 func (a *App) connect(domain, serverKey, invite string) error {
+	a.mu.Lock()
+	nameNext := a.nameNext
+	a.nameNext = ""
+	a.mu.Unlock()
 	// The call's server, while it's off screen: its connection's still
 	// open, so it just comes back on screen (calllink.go).
 	if a.takeBackLink(domain) { return nil }
@@ -1130,6 +1180,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	priv := a.account.PrivateKey
 	pubHex := hex.EncodeToString(a.account.PublicKey)
 	username := a.account.Username
+	if nameNext != "" { username = nameNext }
 	pfpAt, profileAt := a.account.PfpUpdatedAt, a.account.ProfileUpdatedAt
 	a.mu.Unlock()
 
@@ -1198,7 +1249,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 
 	displayName := domain
 	says, joinV2 := false, false
-	if info, err := getServerInfoCtx(ctx, domain); err == nil { displayName = info.Name; says = info.PQSigs; joinV2 = info.RequireJoinV2 }
+	if info, err := getServerInfoCtx(ctx, domain, joinResp.Token); err == nil { displayName = info.Name; says = info.PQSigs; joinV2 = info.RequireJoinV2 }
 
 	// With encrypted statuses the server isn't told yours, not even here.
 	status := a.currentPresence()
@@ -1234,6 +1285,7 @@ func (a *App) connect(domain, serverKey, invite string) error {
 	a.token       = joinResp.Token
 	a.username    = joinResp.Username
 	a.fingerprint = joinResp.Fingerprint
+	a.waiting, a.waitRoster = joinResp.Waiting, joinResp.Roster
 	encPresence.Store(joinResp.EncryptedPresence)
 	customName := ""
 	for _, s := range a.servers {
@@ -1254,6 +1306,15 @@ func (a *App) connect(domain, serverKey, invite string) error {
 		runtime.EventsEmit(a.ctx, "server:switched", domain)
 	}
 	go a.wsReader(conn)
+	if joinResp.Waiting {
+		// Who's asking, for the approvers to see, and the key they'll be
+		// given channel keys with; and an invite, if there's one to use.
+		go a.text.publishOnly()
+		go a.roster.begin()
+		a.sendPfpInfo(pfpAt)
+		a.sendProfileInfo(profileAt)
+		return nil
+	}
 	if joinResp.EncryptedPresence {
 		a.startPresence() // your status, sealed (presence.go)
 	} else {
@@ -1300,6 +1361,7 @@ type serverMsg struct {
 	Banned        bool                `json:"banned"` // on "kicked"
 	Reason        string              `json:"reason"` // on "kicked"
 	Left          bool                `json:"left"`   // on "kicked": you left yourself (LeaveServer)
+	Waiting       bool                `json:"waiting"` // on "approval"
 	Typing        bool                `json:"typing"`
 	All           []string            `json:"all"`
 	ID            string              `json:"id"`
@@ -1634,6 +1696,10 @@ func (a *App) handleMessage(raw []byte) {
 		case "server_updated":
 			domain := a.currentDomain()
 			a.serverNotices.note(domain, "server", msg.Changed, func(changed []string) { a.emitServerUpdated(domain, changed) })
+		case "approval":
+			// Approved, or taken off the list. The server closes this
+			// connection: the page's next one starts as what you are now.
+			if !away { runtime.EventsEmit(a.ctx, "server:approval", msg.Waiting) }
 		case "kicked":
 			runtime.EventsEmit(a.ctx, "server:kicked", kickedEvent{Banned: msg.Banned, Reason: msg.Reason, Left: msg.Left})
 		case "typing":

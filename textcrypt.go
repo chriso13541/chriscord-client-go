@@ -530,6 +530,22 @@ func (t *textCrypto) begin() {
 	}()
 }
 
+// publishOnly: on a server that hasn't approved this account yet. Its key
+// goes up, so there's one to send channel keys to; nothing else is asked.
+func (t *textCrypto) publishOnly() {
+	id, ok := t.identity()
+	if !ok {
+		return
+	}
+	t.end()
+	t.mu.Lock()
+	if scope := id.domain + "|" + id.idHex; t.scope != scope {
+		t.resetLocked(scope)
+	}
+	t.mu.Unlock()
+	t.ensurePublished()
+}
+
 // end stops the background key sharing (leaving the server).
 func (t *textCrypto) end() {
 	t.mu.Lock()

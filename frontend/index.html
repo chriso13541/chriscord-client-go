@@ -2126,6 +2126,13 @@ html.wk #composer-field.empty #msg-hl::before { content:attr(data-placeholder); 
 
 /* Members panel */
 #members-panel { width:var(--members-w); background:var(--bg-dark); border-left:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; transition:width .2s ease,opacity .2s ease; overflow:hidden; position:relative; }
+/* Joined, and not approved yet: nothing else to show. */
+#waiting-pane { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:24px; text-align:center; color:var(--text-muted); }
+#waiting-pane .ic { width:40px; height:40px; }
+#waiting-pane h2 { margin:0; font-size:1.2rem; color:var(--text-strong); }
+#waiting-pane p { margin:0; max-width:440px; font-size:.9rem; line-height:1.5; }
+#main-column.waiting > #waiting-pane { display:flex; }
+#main-column.waiting > #chat-header, #main-column.waiting > #content-row { display:none; }
 #members-panel.collapsed { width:0; opacity:0; border-left:none; }
 #members-panel.searching { width:calc(var(--members-w) * 1.5); }
 #members-panel-inner { padding:12px 10px; overflow-y:auto; flex:1; }
@@ -2216,6 +2223,7 @@ html.wk #composer-field.empty #msg-hl::before { content:attr(data-placeholder); 
 .ga-item { display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:8px; border:none; background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; width:100%; }
 .ga-item:hover, .ga-item:focus-visible { background:var(--bg-light); outline:none; }
 .ga-item .ga-text { min-width:0; flex:1; display:flex; flex-direction:column; }
+.ga-name small { display:block; font-size:.75rem; font-weight:400; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ga-item .ga-name { font-weight:600; font-size:.88rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ga-item .ga-sub { font-size:.74rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ga-badge { flex:none; font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; padding:2px 6px; border-radius:4px; background:var(--bg-mid); color:var(--text-muted); }
@@ -2589,6 +2597,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
   <div class="modal">
     <h2>Add a Server</h2>
     <div class="error-msg hidden" id="add-error"></div>
+    <div class="form-group hidden" id="f-name-group"><label>Username to use there</label><input type="text" id="f-name" maxlength="32" placeholder="Your account keeps its own name" autocomplete="off"></div>
     <div class="form-group"><label>Domain / IP — or an invite link</label><input id="f-domain" type="text" placeholder="chat.example.com  or  192.168.1.10:7070  or  an invite link" autocomplete="off"><div class="hint">The address of the computer running chriscord-server (no need to type https:// — it tries https first, then http), or paste an invite link someone sent you and leave the key blank.</div></div>
     <div class="form-group"><label>Join Key <span style="font-weight:400;text-transform:none;letter-spacing:0">(leave blank if server is open)</span></label><input id="f-key" type="text" placeholder="e.g. a3f9bc12" autocomplete="off"></div>
     <div class="modal-actions">
@@ -2786,6 +2795,7 @@ html.linux select option { background-color:var(--bg-mid); color:var(--text); }
     </div>
   </div>
   <div id="main-column">
+    <div id="waiting-pane"><svg class="ic" aria-hidden="true"><use href="#ic-schedule"/></svg><h2>Waiting to be approved</h2><p></p></div>
     <div id="chat-header">
       <span class="no-board" id="board-title-placeholder">Select a board to start chatting</span>
       <span id="chan-readers" class="hidden"></span>
@@ -3536,7 +3546,7 @@ async function renderGateAccounts(){
     const b=document.createElement('button');b.type='button';
     const on=active&&a.slug===active.slug;
     b.className='gate-acct'+(on?' active':'');b.setAttribute('role','option');b.setAttribute('aria-selected',on?'true':'false');
-    b.innerHTML=`<span class="ga-av"></span><span class="ga-name">${esc(a.username||'unnamed')}</span><span class="ga-check">${icon('check')}</span>`;
+    b.innerHTML=`<span class="ga-av"></span><span class="ga-name">${esc(a.username||'unnamed')}${a.hint?`<small>${esc(a.hint)}</small>`:''}</span><span class="ga-check">${icon('check')}</span>`;
     const av=b.querySelector('.ga-av');setAvatarFallback(av,a.username);
     if(a.has_avatar)window.go.main.App.AccountAvatar(a.slug).then(u=>{if(u)setAvatarImage(av,u);}).catch(()=>{});
     if(!on)b.addEventListener('click',async()=>{
@@ -4902,7 +4912,13 @@ function refreshServerIcon(domain,info,again){
 }
 
 // ── ADD SERVER MODAL ─────────────────────────────────────────────
-function openAddModal(d='',k=''){document.getElementById('f-domain').value=d;document.getElementById('f-key').value=k;document.getElementById('add-error').classList.add('hidden');document.getElementById('modal-add').classList.remove('hidden');document.getElementById('f-domain').focus();}
+function openAddModal(d='',k=''){document.getElementById('f-domain').value=d;document.getElementById('f-key').value=k;document.getElementById('f-name').value='';document.getElementById('f-name-group').classList.add('hidden');document.getElementById('add-error').classList.add('hidden');document.getElementById('modal-add').classList.remove('hidden');document.getElementById('f-domain').focus();}
+// Whether that's a server not taking the name you came with (its auth.rs).
+const nameRefused=m=>/Username already registered|had that username|That name |in the name/.test(String(m));
+function askServerName(err){
+  const e=document.getElementById('add-error');e.textContent=String(err);e.classList.remove('hidden');
+  document.getElementById('f-name-group').classList.remove('hidden');document.getElementById('f-name').focus();
+}
 function closeAddModal(){document.getElementById('modal-add').classList.add('hidden');}
 async function submitAddServer(){
   const domain=document.getElementById('f-domain').value.trim(),key=document.getElementById('f-key').value.trim();
@@ -4910,8 +4926,9 @@ async function submitAddServer(){
   if(!domain){errEl.textContent='Domain is required.';errEl.classList.remove('hidden');return;}
   btn.disabled=true;btn.innerHTML='<span class="spinner"></span>';errEl.classList.add('hidden');
   const inv=parseInviteLink(domain); // an invite link works here too — no join key needed
-  try{if(inv)await joinViaInvite(inv);else await doConnect(domain,key);closeAddModal();}
-  catch(err){errEl.textContent=String(err);errEl.classList.remove('hidden');}
+  const name=document.getElementById('f-name').value.trim();
+  try{if(name)await window.go.main.App.UseNameNext(name);if(inv)await joinViaInvite(inv);else await doConnect(domain,key);closeAddModal();}
+  catch(err){if(nameRefused(err))askServerName(err);errEl.textContent=String(err);errEl.classList.remove('hidden');}
   finally{btn.disabled=false;btn.textContent='Connect';}
 }
 
@@ -5239,9 +5256,13 @@ async function attemptReconnect(){
   reconnectInFlight=true;reconnectAgain=false;
   try{
     await window.go.main.App.Connect(domain,serverKey);
+    const waiting=await window.go.main.App.WaitingApproval();
     reconnectInFlight=false;
     state.wsConnected=true;state.lastPingMs=null;reconnectTries=0;reconnectWanted=false;
     updateStatusDotColor();startPingLoop();
+    // Approved meanwhile, or taken off the list: shown from scratch.
+    if(waiting!==!!state.waiting){if(waiting)voiceRejoin=null;await showServer(domain);return;}
+    if(waiting)return;
     toast('Reconnected to server.');
     outboxReconnected();
     await refreshRoomsAndBoards(); // pick up anything that changed while disconnected
@@ -5303,7 +5324,7 @@ async function doConnect(domain,serverKey,inviteCode=''){
     if(inviteCode)await window.go.main.App.JoinWithInvite(domain,inviteCode);
     else await window.go.main.App.Connect(domain,serverKey);
   }
-  catch(err){pendingSwitch=null;toast(String(err),true);renderServerRail();throw err;}
+  catch(err){pendingSwitch=null;if(nameRefused(err)&&document.getElementById('modal-add').classList.contains('hidden')&&!inviteCode){openAddModal(domain,serverKey);askServerName(err);}else toast(String(err),true);renderServerRail();throw err;}
   if(pendingSwitch&&!pendingSwitch.done)onServerSwitched(); // (its event may come after this)
   pendingSwitch=null;
   // The call was to stay up on its own connection, but Go couldn't keep it
@@ -5312,7 +5333,20 @@ async function doConnect(domain,serverKey,inviteCode=''){
     state.callAway=null;state.voiceHere=null;playSound('leave');
     toast('Your call ended when you switched servers.',true);
   }
+  await showServer(domain);
+}
+// The server Go's connected to, on screen.
+async function showServer(domain){
   state.username=await window.go.main.App.GetUsername();
+  state.waiting=await window.go.main.App.WaitingApproval();
+  if(state.waiting){
+    forgetServerView(domain); // from when you were approved, if you were
+    if(state.voiceHere&&!state.callAway)await leaveVoiceHere().catch(()=>{});
+    lastUsersPayload=null;renderMembers({online:[],all:[]});state.voiceChannels={};state.voiceReconnecting={};
+  }
+  const column=document.getElementById('main-column');
+  column.classList.toggle('waiting',state.waiting);
+  column.querySelector('#waiting-pane p').textContent=`You\u2019ve joined as ${state.username}. Until one of this server\u2019s approvers adds you to its signed member list, you can\u2019t see who\u2019s here, the channels or any messages. This opens by itself once they do.`;
   // From the server you were on (onServerSwitched kept it), or a server
   // you've been on before: what it showed then comes straight back.
   if(state.domain&&bareDomain(state.domain)!==bareDomain(domain)&&!viewCache.has(bareDomain(state.domain)))saveServerView();
@@ -5335,6 +5369,7 @@ async function doConnect(domain,serverKey,inviteCode=''){
   if(kept)restoreServerView(kept,domain);
   showChatScreen();
   renderServerRail();
+  if(state.waiting){renderSidebar();refreshServerMeta();return;}
   if(kept){
     // Its members as they were, unless the server's sent them already
     // (coming back to your call's server, Go replays them at once).
@@ -5682,18 +5717,22 @@ function showServerBanner(at,url){
 }
 async function refreshServerMeta(){
   const domain=state.domain;if(!domain)return;
-  loadPlugins();
+  if(!state.waiting)loadPlugins();
   let info;
   try{info=await window.go.main.App.GetServerInfo(domain);}catch{return;}
   if(state.domain!==domain)return;
   const customName=(state.servers||[]).find(x=>x.domain===domain)?.custom_name;
   if(customName)state.serverName=customName; // your own name for it wins
   else if(info?.name){state.serverName=info.name;}
-  state.serverOwner=info?.owner||'';
+  // (Not in it from a server that only tells its members, before it knows
+  // you're one: the member list says it too.)
+  if(info?.owner||!lastUsersPayload)state.serverOwner=info?.owner||'';
   state.serverBuild=info?.build||null;
-  loadRoles(); // (also when the crown moves — the owner can do everything)
-  loadCustomEmojis();
-  loadStickers();
+  if(!state.waiting){
+    loadRoles(); // (also when the crown moves — the owner can do everything)
+    loadCustomEmojis();
+    loadStickers();
+  }
   refreshServerIcon(domain,info);
   setServerTheme(info?.theme||null,domain);
   const nameEl=document.getElementById('sidebar-server-name');
@@ -5831,7 +5870,12 @@ function confirmJoinInvite(inv){
   ov.querySelector('#ij-yes').onclick=async()=>{
     const b=ov.querySelector('#ij-yes');b.disabled=true;b.innerHTML='<span class="spinner"></span>';
     try{if(state.domain)await goBack();await joinViaInvite(inv);close();}
-    catch(err){const e=ov.querySelector('#ij-err');e.textContent=String(err);e.classList.remove('hidden');b.disabled=false;b.textContent='Join server';}
+    catch(err){
+      if(nameRefused(err)){ // the same link, with another name
+        const h=[inv.k&&'k='+inv.k,inv.cert&&'c='+inv.cert].filter(Boolean).join('&');
+        close();openAddModal(`${inv.base}/invite/${inv.code}${h?'#'+h:''}`);askServerName(err);return;
+      }
+      const e=ov.querySelector('#ij-err');e.textContent=String(err);e.classList.remove('hidden');b.disabled=false;b.textContent='Join server';}
   };
 }
 function renderServerInfo(){
@@ -5844,11 +5888,11 @@ function renderServerInfo(){
     ${state.serverOwner?`<div class="sip-owner">${icon('crown')}Owned by ${esc(state.serverOwner)}</div>`:''}
     <div class="sip-label" style="margin-top:12px">Server version</div><div id="sip-version">${serverVersionHTML()}</div>
     ${canManageServer()?`<div class="sip-label" style="margin-top:12px">Settings</div><button class="btn btn-ghost sip-bots-btn" id="sip-settings" type="button">${icon('settings')}Server Settings</button>`:''}
-    ${can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
+    ${state.waiting?'':can(PERM.INVITE)?`<div class="sip-label" style="margin-top:12px">Invite people</div>
     <div class="sip-invite" id="sip-invite">${invite&&Date.parse(invite.expires_at)>Date.now()?inviteHTML():`<button class="btn btn-primary sip-invite-btn" id="sip-invite-make">${icon('person_add')}Create invite link</button>`}</div>`:''}
-    <div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
-    <button class="btn btn-ghost sip-bots-btn" id="sip-departed" type="button" style="margin-top:6px">${icon('person_remove')}Who\u2019s left</button>
-    ${botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}
+    ${state.waiting?'':`<div class="sip-label" style="margin-top:12px">Member list</div><button class="btn btn-ghost sip-bots-btn" id="sip-roster" type="button">${icon(rosterLastState==='active'?'verified_user':'gpp_maybe')}${rosterLastState==='active'?'Signed member list':rosterLastState==='replaced'?'Member list — needs checking':'Member list'}${rosterWaitingCount?` (${rosterWaitingCount} waiting)`:''}</button>
+    <button class="btn btn-ghost sip-bots-btn" id="sip-departed" type="button" style="margin-top:6px">${icon('person_remove')}Who\u2019s left</button>`}
+    ${!state.waiting&&botsSupported()?`<div class="sip-label" style="margin-top:12px">Bots</div><button class="btn btn-ghost sip-bots-btn" id="sip-bots" type="button">${icon('smart_toy')}${can(PERM.BOTS)?'Manage Bots':'See Bots'}</button>`:''}
     <div class="sip-leave">${state.serverOwner&&state.serverOwner===state.username
       ?`<button class="btn btn-ghost" type="button" disabled>${icon('logout')}Leave Server</button><div class="sip-hint">You own this server \u2014 hand the crown to someone else in the admin panel first.</div>`
       :`<button class="btn btn-danger" id="sip-leave" type="button">${icon('logout')}Leave Server</button>`}</div></div>`;
@@ -6307,8 +6351,7 @@ let lastLiveKey='';
 function refreshMemberList(){if(lastUsersPayload)renderMembers({...lastUsersPayload,owner:state.serverOwner});}
 
 // Kicked or banned from the admin panel: leave, and don't auto-reconnect
-// (reconnecting would just rejoin — for a kick that's allowed, but only
-// deliberately, from the server list).
+// (the server won't have you back until its owner lets you in).
 function handleKicked(e){
   if(e?.left||leavingServer)return; // you left (confirmLeaveServer tidies up)
   const name=state.serverName||state.domain;
@@ -6445,6 +6488,7 @@ async function refreshRoomsAndBoards(){
 }
 function renderSidebar(){
   const list=document.getElementById('room-list');list.innerHTML='';
+  if(state.waiting)return; // not approved here yet: the main pane says so
   if(!state.rooms.length){list.innerHTML='<div style="padding:12px 16px;color:var(--text-muted);font-size:.91rem">No rooms yet.<br>Ask the owner to create some.</div>';return;}
   state.rooms.forEach(room=>{
     const isOpen=state.expandedRooms.has(room.id),boards=state.boardsByRoom[room.id]??null;
@@ -15847,7 +15891,7 @@ function changeNicknameDialog(user){
 function confirmRemove(user,ban){
   const ov=document.createElement('div');ov.className='modal-overlay';
   ov.innerHTML=`<div class="modal"><h2>${ban?'Ban':'Kick'} ${esc(displayName(user))}${displayName(user)!==user?` <span style="font-weight:400;color:var(--text-muted)">(${esc(user)})</span>`:''}?</h2>
-    <p style="color:var(--text-muted);margin:0 0 12px">${ban?'They\\u2019re removed now and can\\u2019t rejoin unless the server owner unbans them.':'They\\u2019re removed now, but can rejoin later.'}</p>
+    <p style="color:var(--text-muted);margin:0 0 12px">${ban?'They\\u2019re removed now and can\\u2019t rejoin unless the server owner unbans them.':'They\\u2019re removed now, and can\\u2019t rejoin until the server owner lets them back in.'}</p>
     <div class="form-group"><label>Reason (optional, shown to them)</label><input type="text" maxlength="200" id="rm-reason"></div>
     <div class="modal-actions"><button class="btn btn-ghost" id="rm-cancel">Cancel</button><button class="btn btn-danger" id="rm-go">${ban?'Ban':'Kick'}</button></div></div>`;
   document.body.appendChild(ov);ov.querySelector('#rm-reason').focus();
@@ -17812,6 +17856,8 @@ function init(){
   });
   window.runtime.EventsOn('server:denied',m=>toast(m||'You don\u2019t have permission to do that',true));
   window.runtime.EventsOn('server:kicked',e=>handleKicked(e));
+  // The server ends the connection with this; attemptReconnect shows the rest.
+  window.runtime.EventsOn('server:approval',waiting=>{if(!waiting)toast('You\u2019ve been approved on this server.');});
   window.runtime.EventsOn('chat:typing',e=>{if(e?.username&&e.username!==state.username)setRemoteTyping(e.username,!!e.typing);});
   window.runtime.EventsOn('rooms:updated',()=>{refreshRoomsAndBoards();ssRoomsUpdated();});
   // The server on screen's voice channels, and (calllink.go) the call's
